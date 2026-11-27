@@ -14,6 +14,10 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     async_add_entities([KochSchritt(entry.runtime_data)])
 
 
+BEKANNT = {"id", "aktiv", "rezeptId", "titel", "bild", "schritt", "anzahl", "portionen", "text", "naechster", "abschnitt",
+           "thermomix", "timerMin", "timer", "wer", "uid", "gestartet", "zeitMin", "zuletzt", "geaendertAm", "geaendertVon"}
+
+
 class KochSchritt(EssensplanerEntitaet, SensorEntity):
     """Zustand = Schrittnummer (0 = es wird gerade nicht gekocht)."""
 
@@ -57,4 +61,6 @@ class KochSchritt(EssensplanerEntitaet, SensorEntity):
             "bild": k.get("bild"),
             "rezept_link": f"https://essensplaner-9d16e.web.app/#/rezept/{k.get('rezeptId')}" if k.get("rezeptId") else None,
             "zuletzt": k.get("zuletzt"),
+            # alles Weitere, was die App künftig meldet, ohne neue HA-Version durchreichen
+            **{f"app_{x}": v for x, v in k.items() if x not in BEKANNT},
         }
