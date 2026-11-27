@@ -79,7 +79,7 @@ class EssensplanerKochCard extends HTMLElement {
   }
   _render() {
     const w = this.shadowRoot.getElementById("w");
-    const v = this._c.fortschritt || "standard";
+    const v = this._c.fortschritt || "ring";
     const s = this._h.states[this._c.entity];
     if (!s) { w.innerHTML = `<div class="leer">Sensor <b>${this._e(this._c.entity)}</b> nicht gefunden.</div>`; return; }
     const a = s.attributes, nr = Number(s.state) || 0;
@@ -133,9 +133,11 @@ class EssensplanerKochCard extends HTMLElement {
           <svg viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="18"/><circle class="ring-fg" cx="20" cy="20" r="18"/></svg>
           <div><div class="zeit">${this._fmt(this._rest(t))}</div><div class="tname">${this._e(t.name)}${t.pausiert ? " · pausiert" : ""}</div></div>
         </div>`).join("")}</div>` : ""}
-      ${a.naechster_schritt ? `<div class="danach"><ha-icon icon="mdi:arrow-right-circle-outline"></ha-icon><div><small>Als Nächstes</small>${this._e(a.naechster_schritt)}</div></div>`
+      ${a.naechster_schritt ? `<div class="danach"><ha-icon icon="mdi:arrow-right-circle-outline"></ha-icon><div><small>Als Nächstes · Schritt ${nr + 1}</small>${this._e(a.naechster_schritt)}</div></div>${(() => { const weitere = a.weitere_schritte || a.app_weitere || []; return weitere.length ? `<details class="weitere" ${this._offen ? "open" : ""}><summary><ha-icon icon="mdi:chevron-down"></ha-icon>Alle weiteren Schritte (${weitere.length})</summary><ol start="${nr + 2}">${weitere.map((x) => `<li>${this._e(x)}</li>`).join("")}</ol></details>` : ""; })()}`
         : `<div class="danach letzte"><ha-icon icon="mdi:party-popper"></ha-icon><div><small>Letzter Schritt</small>Gleich ist es geschafft – guten Appetit!</div></div>`}
       ${a.rezept_link ? `<a class="link" href="${this._e(a.rezept_link)}" target="_blank" rel="noopener">Rezept in der App öffnen <ha-icon icon="mdi:open-in-new"></ha-icon></a>` : ""}`;
+    const d = w.querySelector("details.weitere");
+    if (d) d.addEventListener("toggle", () => { this._offen = d.open; });
     this._uhren();
   }
   _ruhe(w, a) {
@@ -214,6 +216,14 @@ ha-card { overflow: hidden; }
 .ruhe-titel { font-size: 13px; font-weight: 700; color: var(--gr-d); text-transform: uppercase; letter-spacing: .4px; }
 .ruhe-text { font-size: 18px; margin-top: 2px; color: var(--primary-text-color); }
 .leer { padding: 16px; }
+.weitere { margin: 8px 18px 0; border-radius: 14px; background: var(--secondary-background-color, #f6f4ef); overflow: hidden; }
+.weitere summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 11px 14px; font-size: 14px; font-weight: 700; color: var(--gr-d); }
+.weitere summary::-webkit-details-marker { display: none; }
+.weitere summary ha-icon { --mdc-icon-size: 20px; transition: transform .2s; }
+.weitere[open] summary ha-icon { transform: rotate(180deg); }
+.weitere ol { margin: 0; padding: 0 16px 12px 40px; color: var(--secondary-text-color); font-size: 14px; line-height: 1.5; }
+.weitere li { padding: 6px 0; border-top: 1px solid var(--divider-color, #e4e0d8); }
+.weitere li::marker { color: var(--gr); font-weight: 800; }
 .ringnr { position: relative; flex: none; width: 84px; height: 84px; }
 .ringnr svg { width: 84px; height: 84px; transform: rotate(-90deg); }
 .rn-bg { fill: none; stroke: var(--gr-h); stroke-width: 8; }
