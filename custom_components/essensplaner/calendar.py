@@ -18,13 +18,13 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
 def _termine(plan: list[dict]) -> list[CalendarEvent]:
     aus = []
     for p in plan:
-        if p.get("quelle") == "cookidoo":  # steht schon im Cookidoo-Kalender
-            continue
         try:
             tag = date.fromisoformat(str(p.get("datum"))[:10])
         except ValueError:
             continue
         teile = [x for x in (p.get("mahlzeit"), p.get("notiz")) if x]
+        if p.get("quelle") == "cookidoo":
+            teile.insert(0, "Cookidoo-Rezept" + (f" · {p['zeitMin']} Min." if p.get("zeitMin") else ""))
         if p.get("rezeptId"):
             teile.append(f"https://essensplaner-9d16e.web.app/#/rezept/{p['rezeptId']}")
         aus.append(CalendarEvent(start=tag, end=tag + timedelta(days=1), summary=p.get("titel") or "Essen",
