@@ -129,6 +129,9 @@ async def gespeicherte_rezepte(api: Any) -> tuple[dict[str, list[str]], list[Any
                 seiten = 1
         for seite in range(max(1, int(seiten or 1))):
             for samml in await getattr(api, holen)(seite) or []:
+                anzahl = sum(len(getattr(k, "recipes", None) or []) for k in getattr(samml, "chapters", None) or [])
+                _LOGGER.info("Cookidoo-Sammlung [%s] „%s“: %s Rezepte", "eigene Liste" if "custom" in holen else "abonniert",
+                             samml.name, anzahl)
                 for kap in getattr(samml, "chapters", None) or []:
                     for r in getattr(kap, "recipes", None) or []:
                         ids.setdefault(r.id, [])
@@ -143,6 +146,7 @@ async def gespeicherte_rezepte(api: Any) -> tuple[dict[str, list[str]], list[Any
             eigene = await api.list_custom_recipes() or []
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Eigene Cookidoo-Rezepte nicht lesbar: %s", err)
+    _LOGGER.info("Cookidoo gesamt: %s verschiedene Rezepte aus Sammlungen, %s selbst erstellte Rezepte", len(ids), len(eigene))
     return ids, eigene
 
 
