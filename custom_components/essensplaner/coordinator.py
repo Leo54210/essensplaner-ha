@@ -13,7 +13,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .cookidoo_import import gespeicherte_rezepte, rezept_aus_eigenem, rezepte_importieren
+from .cookidoo_import import gespeicherte_rezepte, rezept_aus_eigenem, rezepte_importieren, schritte_auffrischen
 from .const import (CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_REZEPTE, COOKIDOO_REZEPTE_ALLE, CONF_COOKIDOO_TODO, CONF_REFRESH, COOKIDOO_JEDE_N,
                     COOKIDOO_PLAN_JEDE_N, DOMAIN, INTERVALL, QUELLE_COOKIDOO)
 from .firebase import AnmeldeFehler, Firebase, FirebaseFehler
@@ -263,6 +263,9 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ids, eigene = await gespeicherte_rezepte(api)
             vorhanden = set(await self.fb.ids("rezepte", "quelle"))
             neu = await rezepte_importieren(api, self.fb, vorhanden, ids, eigene)
+            aufgefrischt = await schritte_auffrischen(api, self.fb)
+            if aufgefrischt:
+                _LOGGER.info("Zubereitungsschritte von %s Cookidoo-Rezepten aufgefrischt", aufgefrischt)
             self.letzter_import = {"am": datetime.now(timezone.utc).isoformat(), "gespeichert": len(ids) + len(eigene), "neu": neu}
             _LOGGER.info("Cookidoo-Rezepte abgeglichen: %s gespeichert, %s neu übernommen", len(ids) + len(eigene), neu)
         except Exception as err:  # noqa: BLE001

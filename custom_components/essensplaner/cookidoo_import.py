@@ -12,6 +12,8 @@ from .lebensmittel import bereich_raten, vorrat_raten, zeile_lesen
 
 _LOGGER = logging.getLogger(__name__)
 
+SCHRITTE_VERSION = 2  # erhöhen, wenn sich das Übernehmen der Schritte ändert -> vorhandene Rezepte werden aufgefrischt
+_beispiele = 0
 SCHWIERIGKEIT = {"easy": "einfach", "medium": "normal", "advanced": "anspruchsvoll", "difficult": "anspruchsvoll"}
 _TAG = re.compile(r"<[^>]+>")
 _MIN = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:Min\b|Min\.|Minuten)", re.IGNORECASE)
@@ -51,21 +53,33 @@ def _zutat(text: str, name: str | None = None, zusatz: str | None = None) -> dic
             "bereich": bereich_raten(name or e["name"]), "vorrat": vorrat_raten(name or e["name"])}
 
 
+def schritte_aus_details(d: Any) -> list[dict]:
+    global _beispiele
+    schritte = []
+    gruppen = getattr(d, "step_groups", None) or []
+    for gruppe in gruppen:
+        titel = (getattr(gruppe, "title", "") or "").strip()
+        for i, st in enumerate(getattr(gruppe, "recipe_steps", None) or []):
+            roh = str(getattr(st, "formatted_text", "") or "")
+            if _beispiele < 4 and roh:
+                _beispiele += 1
+                _LOGGER.debug("Beispiel Cookidoo-Schritt (Rohformat) %s: title=%r text=%r", getattr(d, "id", "?"), getattr(st, "title", None), roh)
+            t = _text(st)
+            if not t:
+                continue
+            schritt = {"text": t, "timerMin": _timer(t), "original": roh}
+            if titel and i == 0 and len(gruppen) > 1:
+                schritt["abschnitt"] = titel
+            schritte.append(schritt)
+    return schritte
+
+
 def rezept_aus_details(d: Any, extra_tags: list[str] | None = None) -> dict:
     """CookidooShoppingRecipeDetails -> Rezept der App"""
     zutaten = [_zutat(f"{getattr(i, 'description', '') or ''} {getattr(i, 'name', '')}".strip(),
                       getattr(i, "name", None), getattr(i, "preparation", None))
                for i in getattr(d, "ingredients", None) or []]
-    schritte = []
-    for gruppe in getattr(d, "step_groups", None) or []:
-        titel = (getattr(gruppe, "title", "") or "").strip()
-        for i, st in enumerate(getattr(gruppe, "recipe_steps", None) or []):
-            t = _text(st)
-            if not t:
-                continue
-            if titel and i == 0 and len(getattr(d, "step_groups", [])) > 1:
-                t = f"{titel}: {t}"
-            schritte.append({"text": t, "timerMin": _timer(t)})
+    schritte = schritte_aus_details(d)
     tags = ["Thermomix"]
     for c in getattr(d, "categories", None) or []:
         n = getattr(c, "name", None)
@@ -82,7 +96,7 @@ def rezept_aus_details(d: Any, extra_tags: list[str] | None = None) -> dict:
         "portionen": int(getattr(d, "serving_size", None) or 4), "zeitMin": round(sek / 60) if sek else None,
         "schwierigkeit": SCHWIERIGKEIT.get(str(getattr(d, "difficulty", "")).lower(), "normal"),
         "tags": tags[:6], "zutaten": zutaten, "schritte": schritte,
-        "quelle": "cookidoo", "cookidooId": d.id, "url": getattr(d, "url", None),
+        "quelle": "cookidoo", "cookidooId": d.id, "url": getattr(d, "url", None), "schritteVersion": SCHRITTE_VERSION,
     }
 
 
@@ -159,3 +173,26 @@ async def rezepte_importieren(api: Any, fb: Any, vorhandene: set[str], nur: dict
         await fb.schreiben("rezepte", setzen=[{**r, "erstelltAm": jetzt} for r in neu], zaehler=False)
     gesamt = sum(1 for rid in nur if f"ck-{rid}" not in vorhandene) + sum(1 for d in eigene if f"ckc-{d.id}" not in vorhandene)
     return gesamt
+
+
+async def schritte_auffrischen(api: Any, fb: Any) -> int:
+    """Bei schon übernommenen Cookidoo-Rezepten nur die Schritte neu holen (Ordner und Änderungen bleiben)."""
+    alle = await fb.felder("rezepte", ["quelle", "cookidooId", "schritteVersion"])
+    alt = [d for k, d in alle.items() if k.startswith("ck-") and d.get("quelle") == "cookidoo"
+           and d.get("cookidooId") and d.get("schritteVersion") != SCHRITTE_VERSION]
+    puffer, fertig = [], 0
+    for d in alt:
+        try:
+            det = await api.get_recipe_details(d["cookidooId"])
+            puffer.append({"id": d["id"], "schritte": schritte_aus_details(det), "schritteVersion": SCHRITTE_VERSION})
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Schritte von %s nicht aufgefrischt: %s", d["id"], err)
+        await asyncio.sleep(0.3)
+        if len(puffer) >= 25:
+            await fb.schreiben("rezepte", aendern=puffer, zaehler=False)
+            fertig += len(puffer)
+            puffer = []
+    if puffer:
+        await fb.schreiben("rezepte", aendern=puffer, zaehler=False)
+        fertig += len(puffer)
+    return fertig

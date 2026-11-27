@@ -159,6 +159,21 @@ class Firebase:
             if not token:
                 return aus
 
+    async def felder(self, sammlung: str, felder: list[str]) -> dict[str, dict]:
+        """Einige Felder aller Dokumente lesen."""
+        aus, token = {}, None
+        while True:
+            params: list = [("pageSize", 300)] + [("mask.fieldPaths", f) for f in felder]
+            if token:
+                params.append(("pageToken", token))
+            roh = await self._anfrage("GET", f"{FS_URL}/{sammlung}", params=params) or {}
+            for d in roh.get("documents", []):
+                dd = dokument(d)
+                aus[dd["id"]] = dd
+            token = roh.get("nextPageToken")
+            if not token:
+                return aus
+
     async def schreiben(self, sammlung: str, *, neu: list[dict] = (), aendern: list[dict] = (),
                         setzen: list[dict] = (), loeschen: list[str] = (), zaehler: bool = True) -> None:
         """Mehrere Änderungen in einem Rutsch; erhöht den Änderungszähler meta/<sammlung>,
