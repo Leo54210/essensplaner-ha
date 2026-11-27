@@ -172,12 +172,11 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if app_fertig != fertig:
                     ck_status.append((uid, app_fertig))
                 aendern.append({"id": d["id"], "cookidooErledigt": app_fertig})
-            elif fertig != stand:  # in Cookidoo geändert -> in die App
-                aendern.append({"id": d["id"], "erledigt": fertig, "cookidooErledigt": fertig,
-                                "erledigtAm": datetime.now(timezone.utc).isoformat() if fertig else None})
-        for uid in list(self._bekannt - gesehen):  # aus Cookidoo entfernt
+            elif fertig != stand:  # in Cookidoo abgehakt: nur den Stand merken, die App-Liste bleibt unverändert
+                aendern.append({"id": d["id"], "cookidooErledigt": fertig})
+        for uid in list(self._bekannt - gesehen):  # in Cookidoo gelöscht: Eintrag bleibt in der App, nur die Verknüpfung fällt weg
             if uid in docs:
-                loeschen.append(docs[uid]["id"])
+                aendern.append({"id": docs[uid]["id"], "cookidoo": None})
             self._bekannt.discard(uid)
         for uid, fertig in ck_status:
             try:
