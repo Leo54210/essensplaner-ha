@@ -1,0 +1,14 @@
+{
+  "domain": "essensplaner",
+  "name": "Essensplaner",
+  "codeowners": ["@Leo54210"],
+  "config_flow": true,
+  "dependencies": ["todo", "calendar"],
+  "after_dependencies": ["cookidoo"],
+  "documentation": "https://github.com/Leo54210/essensplaner-ha",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/Leo54210/essensplaner-ha/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

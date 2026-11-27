@@ -1,0 +1,224 @@
+"""Holt Einkaufsliste und Essensplan aus der App und gleicht Cookidoo ab."""
+from __future__ import annotations
+
+import hashlib
+import logging
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .const import (CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_TODO, CONF_REFRESH, COOKIDOO_JEDE_N,
+                    COOKIDOO_PLAN_JEDE_N, DOMAIN, INTERVALL, QUELLE_COOKIDOO)
+from .firebase import AnmeldeFehler, Firebase, FirebaseFehler
+from .lebensmittel import basis_menge, bereich_raten, namens_schluessel, zeile_lesen
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, fb: Firebase) -> None:
+        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=INTERVALL, config_entry=entry)
+        self.fb = fb
+        self.entry = entry
+        self.einkauf: list[dict] = []
+        self.plan: list[dict] = []
+        self._versionen: dict[str, Any] = {}
+        self._runde = 0
+        self._store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.cookidoo")
+        self._bekannt: set[str] | None = None
+
+    # ------------------------------------------------------------ Hilfen
+    def _option(self, key: str) -> str | None:
+        return self.entry.options.get(key) or None
+
+    def _token_merken(self) -> None:
+        if self.fb.refresh_token != self.entry.data.get(CONF_REFRESH):
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, CONF_REFRESH: self.fb.refresh_token})
+
+    async def _neu_laden(self, sammlung: str, erzwingen: bool = False) -> bool:
+        meta = await self.fb.lesen(f"meta/{sammlung}")
+        version = (meta or {}).get("version", 0)
+        if not erzwingen and sammlung in self._versionen and self._versionen[sammlung] == version:
+            return False
+        daten = await self.fb.liste(sammlung)
+        self._versionen[sammlung] = version
+        setattr(self, sammlung, daten)
+        return True
+
+    # ------------------------------------------------------------ Hauptschleife
+    async def _async_update_data(self) -> dict[str, Any]:
+        self._runde += 1
+        try:
+            await self._neu_laden("einkauf")
+            await self._neu_laden("plan")
+            if self._option(CONF_COOKIDOO_TODO) and (self._runde % COOKIDOO_JEDE_N == 1):
+                if await self._cookidoo_einkauf():
+                    await self._neu_laden("einkauf", erzwingen=True)
+            if self._option(CONF_COOKIDOO_KALENDER) and (self._runde % COOKIDOO_PLAN_JEDE_N == 1):
+                if await self._cookidoo_plan():
+                    await self._neu_laden("plan", erzwingen=True)
+        except AnmeldeFehler as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
+        except FirebaseFehler as err:
+            raise UpdateFailed(str(err)) from err
+        except Exception as err:  # Netzwerk usw.
+            raise UpdateFailed(f"{type(err).__name__}: {err}") from err
+        finally:
+            self._token_merken()
+        return {"einkauf": self.einkauf, "plan": self.plan}
+
+    async def aktualisieren(self) -> None:
+        """Nach eigenen Änderungen sofort neu laden."""
+        await self._neu_laden("einkauf", erzwingen=True)
+        await self._neu_laden("plan", erzwingen=True)
+        self.async_set_updated_data({"einkauf": self.einkauf, "plan": self.plan})
+
+    # ------------------------------------------------------------ Einkaufsliste aus HA bearbeiten
+    async def eintrag_hinzufuegen(self, text: str, quellen: list | None = None, extra: dict | None = None,
+                                  zusammenfassen: bool = True) -> None:
+        e = zeile_lesen(text)
+        menge, einheit = basis_menge(e["menge"], e["einheit"])
+        schluessel = namens_schluessel(e["name"])
+        if zusammenfassen:
+            ziel = next((x for x in self.einkauf if not x.get("erledigt") and not x.get("cookidoo")
+                         and x.get("schluessel") == schluessel and (x.get("einheit") or "") == einheit), None)
+            if ziel:
+                neu_menge = ziel.get("menge")
+                if menge is not None:
+                    neu_menge = (neu_menge or 0) + menge
+                q = list(ziel.get("quellen") or [])
+                for x in quellen or []:
+                    if not any(y.get("id") == x.get("id") for y in q):
+                        q.append(x)
+                await self.fb.schreiben("einkauf", aendern=[{"id": ziel["id"], "menge": neu_menge, "quellen": q}])
+                return
+        await self.fb.schreiben("einkauf", neu=[{
+            "name": e["name"], "menge": menge, "einheit": einheit, "bereich": e["bereich"],
+            "schluessel": schluessel, "quellen": quellen or [], "erledigt": False, **(extra or {})}])
+
+    async def eintrag_aendern(self, doc_id: str, *, name: str | None = None, erledigt: bool | None = None) -> None:
+        alt = next((x for x in self.einkauf if x["id"] == doc_id), None)
+        if not alt:
+            return
+        patch: dict[str, Any] = {"id": doc_id}
+        if name is not None and name.strip() and name.strip() != alt.get("name"):
+            e = zeile_lesen(name)
+            patch |= {"name": e["name"], "schluessel": namens_schluessel(e["name"])}
+            if e["menge"] is not None:
+                patch["menge"], patch["einheit"] = basis_menge(e["menge"], e["einheit"])
+            if not alt.get("bereich") or alt.get("bereich") == "sonstiges":
+                patch["bereich"] = e["bereich"]
+        if erledigt is not None and erledigt != bool(alt.get("erledigt")):
+            patch["erledigt"] = erledigt
+            patch["erledigtAm"] = datetime.now(timezone.utc).isoformat() if erledigt else None
+        if len(patch) > 1:
+            await self.fb.schreiben("einkauf", aendern=[patch])
+
+    async def eintraege_loeschen(self, ids: list[str]) -> None:
+        await self.fb.schreiben("einkauf", loeschen=ids)
+
+    # ------------------------------------------------------------ Cookidoo-Einkaufsliste
+    async def _cookidoo_einkauf(self) -> bool:
+        entity = self._option(CONF_COOKIDOO_TODO)
+        if self.hass.states.get(entity) is None:
+            return False
+        try:
+            antwort = await self.hass.services.async_call(
+                "todo", "get_items", {"entity_id": entity, "status": ["needs_action", "completed"]},
+                blocking=True, return_response=True)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Cookidoo-Liste nicht lesbar: %s", err)
+            return False
+        items = (antwort or {}).get(entity, {}).get("items", [])
+        if self._bekannt is None:
+            self._bekannt = set(await self._store.async_load() or [])
+        docs = {d["cookidoo"]: d for d in self.einkauf if d.get("cookidoo")}
+        neu, aendern, loeschen, ck_status = [], [], [], []
+        gesehen = set()
+        for it in items:
+            uid, fertig = it["uid"], it.get("status") == "completed"
+            gesehen.add(uid)
+            d = docs.get(uid)
+            if d is None:
+                if uid in self._bekannt:
+                    if not fertig:  # in der App gelöscht -> in Cookidoo abhaken
+                        ck_status.append((uid, True))
+                elif not fertig:
+                    text = f"{it.get('description') or ''} {it.get('summary') or ''}".strip()
+                    e = zeile_lesen(text)
+                    menge, einheit = basis_menge(e["menge"], e["einheit"])
+                    name = it.get("summary") or e["name"]
+                    neu.append({"name": name, "menge": menge, "einheit": einheit, "bereich": bereich_raten(name),
+                                "schluessel": namens_schluessel(name), "quellen": [QUELLE_COOKIDOO],
+                                "erledigt": False, "cookidoo": uid, "cookidooErledigt": False})
+                    self._bekannt.add(uid)
+                continue
+            self._bekannt.add(uid)
+            app_fertig = bool(d.get("erledigt"))
+            stand = d.get("cookidooErledigt")
+            if app_fertig != stand:  # in der App geändert -> nach Cookidoo
+                if app_fertig != fertig:
+                    ck_status.append((uid, app_fertig))
+                aendern.append({"id": d["id"], "cookidooErledigt": app_fertig})
+            elif fertig != stand:  # in Cookidoo geändert -> in die App
+                aendern.append({"id": d["id"], "erledigt": fertig, "cookidooErledigt": fertig,
+                                "erledigtAm": datetime.now(timezone.utc).isoformat() if fertig else None})
+        for uid in list(self._bekannt - gesehen):  # aus Cookidoo entfernt
+            if uid in docs:
+                loeschen.append(docs[uid]["id"])
+            self._bekannt.discard(uid)
+        for uid, fertig in ck_status:
+            try:
+                await self.hass.services.async_call("todo", "update_item", {
+                    "entity_id": entity, "item": uid, "status": "completed" if fertig else "needs_action"}, blocking=True)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.warning("Cookidoo-Eintrag %s nicht aktualisiert: %s", uid, err)
+        await self._store.async_save(sorted(self._bekannt))
+        if neu or aendern or loeschen:
+            await self.fb.schreiben("einkauf", neu=neu, aendern=aendern, loeschen=loeschen)
+            return True
+        return False
+
+    # ------------------------------------------------------------ Cookidoo-Speiseplan
+    async def _cookidoo_plan(self) -> bool:
+        entity = self._option(CONF_COOKIDOO_KALENDER)
+        if self.hass.states.get(entity) is None:
+            return False
+        heute = dt_util.now().date()
+        von, bis = heute - timedelta(days=7), heute + timedelta(days=28)
+        try:
+            antwort = await self.hass.services.async_call(
+                "calendar", "get_events",
+                {"entity_id": entity, "start_date_time": f"{von}T00:00:00", "end_date_time": f"{bis}T23:59:59"},
+                blocking=True, return_response=True)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Cookidoo-Speiseplan nicht lesbar: %s", err)
+            return False
+        soll: dict[str, dict] = {}
+        for ev in (antwort or {}).get(entity, {}).get("events", []):
+            tag = str(ev.get("start", ""))[:10]
+            titel = ev.get("summary") or "Cookidoo-Rezept"
+            minuten = None
+            beschr = ev.get("description") or ""
+            if "Total Time:" in beschr:
+                try:
+                    minuten = round(float(beschr.split("Total Time:")[1].split()[0]) / 60)
+                except (ValueError, IndexError):
+                    pass
+            doc_id = "cookidoo-" + tag + "-" + hashlib.sha1(titel.encode()).hexdigest()[:8]
+            soll[doc_id] = {"id": doc_id, "datum": tag, "titel": titel, "quelle": "cookidoo", "zeitMin": minuten}
+        ist = {d["id"]: d for d in self.plan if d.get("quelle") == "cookidoo"}
+        setzen = [d for k, d in soll.items() if k not in ist
+                  or any(ist[k].get(f) != d[f] for f in ("datum", "titel", "zeitMin"))]
+        loeschen = [k for k, d in ist.items() if k not in soll and von.isoformat() <= str(d.get("datum")) <= bis.isoformat()]
+        if setzen or loeschen:
+            await self.fb.schreiben("plan", setzen=setzen, loeschen=loeschen)
+            return True
+        return False

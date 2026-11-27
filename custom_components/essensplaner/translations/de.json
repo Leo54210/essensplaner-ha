@@ -1,0 +1,55 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Essensplaner verbinden",
+        "description": "Melde dich mit dem App-Konto an, das du für Home Assistant angelegt hast (Rolle „Bearbeiter“). Das Passwort wird nicht gespeichert.",
+        "data": {
+          "email": "E-Mail",
+          "password": "Passwort"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Erneut anmelden",
+        "description": "Die Anmeldung für {email} ist abgelaufen. Bitte das Passwort erneut eingeben.",
+        "data": {
+          "password": "Passwort"
+        }
+      }
+    },
+    "error": {
+      "anmeldung": "E-Mail oder Passwort falsch.",
+      "verbindung": "Keine Verbindung zu Firebase.",
+      "kein_profil": "Für dieses Konto gibt es kein Profil. Bitte einmal in der App anmelden.",
+      "keine_rechte": "Dieses Konto darf nur lesen. Gib ihm in der App unter Profil die Rolle „Bearbeiter“."
+    },
+    "abort": {
+      "already_configured": "Dieses Konto ist bereits eingerichtet.",
+      "reauth_successful": "Erneut angemeldet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Cookidoo-Abgleich",
+        "description": "Optional: Cookidoo-Einkaufsliste und -Speiseplan in die App übernehmen. Leer lassen, um den Abgleich abzuschalten.",
+        "data": {
+          "cookidoo_todo": "Cookidoo-Einkaufsliste",
+          "cookidoo_kalender": "Cookidoo-Speiseplan"
+        }
+      }
+    }
+  },
+  "entity": {
+    "todo": {
+      "einkaufsliste": {
+        "name": "Einkaufsliste"
+      }
+    },
+    "calendar": {
+      "essensplan": {
+        "name": "Essensplan"
+      }
+    }
+  }
+}

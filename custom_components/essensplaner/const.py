@@ -1,0 +1,20 @@
+"""Konstanten für die Essensplaner-Integration."""
+from datetime import timedelta
+
+DOMAIN = "essensplaner"
+
+# Öffentliche Firebase-Konfiguration der App (kein Geheimnis)
+API_KEY = "AIzaSyCkKibW-KdRT2l18X3hGmJ1YsoESRlLXaY"
+PROJEKT = "essensplaner-9d16e"
+
+CONF_EMAIL = "email"
+CONF_REFRESH = "refresh_token"
+CONF_UID = "uid"
+CONF_COOKIDOO_TODO = "cookidoo_todo"
+CONF_COOKIDOO_KALENDER = "cookidoo_kalender"
+
+INTERVALL = timedelta(seconds=10)
+COOKIDOO_JEDE_N = 3          # Cookidoo-Einkaufsliste alle 3 Durchläufe (30 s)
+COOKIDOO_PLAN_JEDE_N = 30    # Cookidoo-Speiseplan alle 30 Durchläufe (5 min)
+
+QUELLE_COOKIDOO = {"id": "cookidoo", "titel": "Cookidoo"}

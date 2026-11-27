@@ -1,0 +1,55 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Essensplaner",
+        "description": "Sign in with the app account created for Home Assistant (role editor). The password is not stored.",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The session for {email} expired. Please enter the password again.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "anmeldung": "Wrong email or password.",
+      "verbindung": "Cannot reach Firebase.",
+      "kein_profil": "No profile for this account. Sign in to the app once.",
+      "keine_rechte": "This account is read-only. Give it the editor role in the app."
+    },
+    "abort": {
+      "already_configured": "Account already configured.",
+      "reauth_successful": "Signed in again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Cookidoo sync",
+        "description": "Optional: import the Cookidoo shopping list and meal plan into the app.",
+        "data": {
+          "cookidoo_todo": "Cookidoo shopping list",
+          "cookidoo_kalender": "Cookidoo meal plan"
+        }
+      }
+    }
+  },
+  "entity": {
+    "todo": {
+      "einkaufsliste": {
+        "name": "Shopping list"
+      }
+    },
+    "calendar": {
+      "essensplan": {
+        "name": "Meal plan"
+      }
+    }
+  }
+}
