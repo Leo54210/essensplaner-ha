@@ -158,7 +158,7 @@ EssensplanerKochCard.css = `
 :host { --gr: #3b6d11; --gr-d: #27500a; --gr-h: #eaf3de; --gr-m: #c0dd97; }
 ha-card { overflow: hidden; }
 .kopf { display: flex; gap: 16px; padding: 16px 18px 4px; align-items: stretch; }
-.foto { flex: none; width: 200px; height: 200px; border-radius: 20px; background: var(--gr-h) center/cover; display: grid; place-items: center; color: var(--gr); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+.foto { flex: none; width: 280px; height: 280px; border-radius: 22px; background: var(--gr-h) center/cover; display: grid; place-items: center; color: var(--gr); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
 .foto ha-icon { --mdc-icon-size: 48px; }
 .kopf-inhalt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .marke { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: .3px; background: var(--gr-h); color: var(--gr-d); padding: 3px 10px 3px 6px; border-radius: 999px; }
@@ -172,7 +172,12 @@ ha-card { overflow: hidden; }
 .zeiten .rest { background: var(--gr); } .zeiten .rest small { color: var(--gr-m); } .zeiten .rest b { color: #fff; }
 .kopf-inhalt { justify-content: center; }
 .zeiten { margin-top: 10px; }
-@media (max-width: 700px) { .foto { width: 150px; height: 150px; } }
+.kopf { padding: 18px 18px 6px; gap: 20px; }
+.titel { font-size: 26px; -webkit-line-clamp: 3; }
+.zeiten b { font-size: 22px; }
+.zeiten > div { padding: 8px 12px; }
+@media (max-width: 1100px) { .foto { width: 220px; height: 220px; } .titel { font-size: 23px; } .zeiten b { font-size: 19px; } }
+@media (max-width: 700px) { .foto { width: 160px; height: 160px; } .titel { font-size: 20px; } .zeiten b { font-size: 16px; } }
 @media (max-width: 480px) { .foto { width: 110px; height: 110px; border-radius: 14px; } .titel { font-size: 19px; } .zeiten b { font-size: 15px; } }
 .meta span { display: inline-flex; align-items: center; gap: 4px; }
 .meta ha-icon { --mdc-icon-size: 16px; }
