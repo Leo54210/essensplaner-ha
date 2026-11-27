@@ -11,7 +11,7 @@ from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import BooleanSelector, EntitySelector, EntitySelectorConfig, TextSelector, TextSelectorConfig, TextSelectorType
 
-from .const import CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_REZEPTE, CONF_COOKIDOO_TODO, CONF_EMAIL, CONF_REFRESH, CONF_UID, DOMAIN
+from .const import CONF_COOKIDOO_ABONNIERT, CONF_COOKIDOO_AUFRAEUMEN, CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_REZEPTE, CONF_COOKIDOO_TODO, CONF_EMAIL, CONF_REFRESH, CONF_UID, DOMAIN
 from .firebase import AnmeldeFehler, Firebase, anmelden
 
 CONF_PASSWORT = "password"
@@ -93,7 +93,7 @@ class EssensplanerConfigFlow(ConfigFlow, domain=DOMAIN):
 class EssensplanerOptionen(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(data={k: v for k, v in user_input.items() if v or k == CONF_COOKIDOO_REZEPTE})
+            return self.async_create_entry(data={k: v for k, v in user_input.items() if v or k in (CONF_COOKIDOO_REZEPTE, CONF_COOKIDOO_ABONNIERT, CONF_COOKIDOO_AUFRAEUMEN)})
         o = self.config_entry.options
         return self.async_show_form(step_id="init", data_schema=vol.Schema({
             vol.Optional(CONF_COOKIDOO_TODO, description={"suggested_value": o.get(CONF_COOKIDOO_TODO)}):
@@ -101,4 +101,6 @@ class EssensplanerOptionen(OptionsFlow):
             vol.Optional(CONF_COOKIDOO_KALENDER, description={"suggested_value": o.get(CONF_COOKIDOO_KALENDER)}):
                 EntitySelector(EntitySelectorConfig(domain="calendar")),
             vol.Optional(CONF_COOKIDOO_REZEPTE, default=o.get(CONF_COOKIDOO_REZEPTE, True)): BooleanSelector(),
+            vol.Optional(CONF_COOKIDOO_ABONNIERT, default=o.get(CONF_COOKIDOO_ABONNIERT, False)): BooleanSelector(),
+            vol.Optional(CONF_COOKIDOO_AUFRAEUMEN, default=o.get(CONF_COOKIDOO_AUFRAEUMEN, True)): BooleanSelector(),
         }))

@@ -13,8 +13,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .cookidoo_import import gespeicherte_rezepte, rezept_aus_eigenem, rezepte_importieren, schritte_auffrischen
-from .const import (CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_REZEPTE, COOKIDOO_REZEPTE_ALLE, CONF_COOKIDOO_TODO, CONF_REFRESH, COOKIDOO_JEDE_N,
+from .cookidoo_import import aufraeumen, gespeicherte_rezepte, rezept_aus_eigenem, rezepte_importieren, schritte_auffrischen
+from .const import (CONF_COOKIDOO_ABONNIERT, CONF_COOKIDOO_AUFRAEUMEN, CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_REZEPTE, COOKIDOO_REZEPTE_ALLE, CONF_COOKIDOO_TODO, CONF_REFRESH, COOKIDOO_JEDE_N,
                     COOKIDOO_PLAN_JEDE_N, DOMAIN, INTERVALL, QUELLE_COOKIDOO)
 from .firebase import AnmeldeFehler, Firebase, FirebaseFehler
 from .lebensmittel import basis_menge, bereich_raten, namens_schluessel, zeile_lesen
@@ -260,9 +260,13 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _rezepte_import(self, api) -> None:
         try:
-            ids, eigene = await gespeicherte_rezepte(api)
+            ids, eigene = await gespeicherte_rezepte(api, self.entry.options.get(CONF_COOKIDOO_ABONNIERT, False))
             vorhanden = set(await self.fb.ids("rezepte", "quelle"))
             neu = await rezepte_importieren(api, self.fb, vorhanden, ids, eigene)
+            if self.entry.options.get(CONF_COOKIDOO_AUFRAEUMEN, True) and len(ids) >= 10:  # Schutz vor leeren Antworten
+                entfernt = await aufraeumen(self.fb, {f"ck-{i}" for i in ids} | {f"ckc-{d.id}" for d in eigene})
+                if entfernt:
+                    _LOGGER.info("%s Cookidoo-Rezepte entfernt, die in keiner übernommenen Liste mehr stehen", entfernt)
             aufgefrischt = await schritte_auffrischen(api, self.fb)
             if aufgefrischt:
                 _LOGGER.info("Zubereitungsschritte von %s Cookidoo-Rezepten aufgefrischt", aufgefrischt)

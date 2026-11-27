@@ -97,6 +97,7 @@ def rezept_aus_details(d: Any, extra_tags: list[str] | None = None) -> dict:
         "schwierigkeit": SCHWIERIGKEIT.get(str(getattr(d, "difficulty", "")).lower(), "normal"),
         "tags": tags[:6], "zutaten": zutaten, "schritte": schritte,
         "quelle": "cookidoo", "cookidooId": d.id, "url": getattr(d, "url", None), "schritteVersion": SCHRITTE_VERSION,
+        "cookidooListen": list(extra_tags or []),
     }
 
 
@@ -114,7 +115,7 @@ def rezept_aus_eigenem(d: Any) -> dict:
     }
 
 
-async def gespeicherte_rezepte(api: Any) -> tuple[dict[str, list[str]], list[Any]]:
+async def gespeicherte_rezepte(api: Any, abonniert: bool = False) -> tuple[dict[str, list[str]], list[Any]]:
     """Alle Rezept-IDs aus den gespeicherten Sammlungen (-> Sammlungsnamen) und die eigenen Rezepte."""
     ids: dict[str, list[str]] = {}
 
@@ -139,7 +140,8 @@ async def gespeicherte_rezepte(api: Any) -> tuple[dict[str, list[str]], list[Any
                             ids[r.id].append(samml.name)
 
     await sammlungen("count_custom_collections", "get_custom_collections")
-    await sammlungen("count_managed_collections", "get_managed_collections")
+    if abonniert:
+        await sammlungen("count_managed_collections", "get_managed_collections")
     eigene: list[Any] = []
     if hasattr(api, "list_custom_recipes"):
         try:
@@ -200,3 +202,16 @@ async def schritte_auffrischen(api: Any, fb: Any) -> int:
         await fb.schreiben("rezepte", aendern=puffer, zaehler=False)
         fertig += len(puffer)
     return fertig
+
+
+async def aufraeumen(fb: Any, behalten: set[str]) -> int:
+    """Cookidoo-Rezepte entfernen, die in keiner übernommenen Quelle mehr stehen – aber nur, wenn die Familie
+    sie nicht angefasst hat (kein Ordner, nicht bearbeitet, nicht im Wochenplan)."""
+    rezepte = await fb.felder("rezepte", ["quelle", "kategorieId", "geaendertVon"])
+    im_plan = {d.get("rezeptId") for d in (await fb.felder("plan", ["rezeptId"])).values() if d.get("rezeptId")}
+    weg = [k for k, d in rezepte.items()
+           if d.get("quelle") == "cookidoo" and (k.startswith("ck-") or k.startswith("ckc-")) and k not in behalten
+           and not d.get("kategorieId") and k not in im_plan and d.get("geaendertVon") in (None, fb.uid)]
+    for i in range(0, len(weg), 400):
+        await fb.schreiben("rezepte", loeschen=weg[i:i + 400], zaehler=False)
+    return len(weg)

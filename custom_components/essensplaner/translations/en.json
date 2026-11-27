@@ -36,7 +36,9 @@
         "data": {
           "cookidoo_todo": "Cookidoo shopping list",
           "cookidoo_kalender": "Cookidoo meal plan",
-          "cookidoo_rezepte": "Import saved Cookidoo recipes"
+          "cookidoo_rezepte": "Import saved Cookidoo recipes",
+          "cookidoo_abonniert": "Also import subscribed collections",
+          "cookidoo_aufraeumen": "Remove recipes no longer saved (untouched only)"
         }
       }
     }
