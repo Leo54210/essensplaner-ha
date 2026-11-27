@@ -18,6 +18,13 @@ _MIN = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:Min\b|Min\.|Minuten)", re.IGNORECASE)
 _STD = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:Std\b|Std\.|Stunden?)", re.IGNORECASE)
 
 
+def _zahl(x) -> float:
+    try:
+        return float(x or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _bild(url: str | None) -> str | None:
     return url.replace("{transformation}", "t_web_rdp_recipe_584x480_1_5x") if url else None
 
@@ -68,7 +75,7 @@ def rezept_aus_details(d: Any, extra_tags: list[str] | None = None) -> dict:
         if n and n not in tags:
             tags.append(n)
     hinweise = [_text(n) for n in getattr(d, "notes", None) or [] if _text(n)]
-    sek = getattr(d, "total_time", None) or 0
+    sek = _zahl(getattr(d, "total_time", None))
     return {
         "id": f"ck-{d.id}", "titel": d.name, "beschreibung": " ".join(hinweise[:2])[:400],
         "bild": _bild(getattr(d, "image", None) or getattr(d, "thumbnail", None)), "bildPfad": None,
@@ -83,7 +90,7 @@ def rezept_aus_eigenem(d: Any) -> dict:
     """CookidooCustomRecipe (selbst erstellt) -> Rezept der App"""
     zutaten = [_zutat(str(z)) for z in getattr(d, "ingredients", None) or [] if str(z).strip()]
     schritte = [{"text": t, "timerMin": _timer(t)} for t in (_text(x) for x in getattr(d, "instructions", None) or []) if t]
-    sek = getattr(d, "total_time", None) or 0
+    sek = _zahl(getattr(d, "total_time", None))
     return {
         "id": f"ckc-{d.id}", "titel": d.name, "beschreibung": " ".join(_text(h) for h in getattr(d, "hints", None) or [])[:400],
         "bild": _bild(getattr(d, "image", None) or getattr(d, "thumbnail", None)), "bildPfad": None,

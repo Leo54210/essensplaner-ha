@@ -215,7 +215,10 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         bild = getattr(r, "image", None) or getattr(r, "thumbnail", None)
                         if bild:
                             bild = bild.replace("{transformation}", "t_web_rdp_recipe_584x480_1_5x")
-                        sek = getattr(r, "total_time", None)
+                        try:
+                            sek = float(getattr(r, "total_time", None) or 0)
+                        except (TypeError, ValueError):
+                            sek = 0
                         doc_id = "cookidoo-" + datum + "-" + hashlib.sha1(titel.encode()).hexdigest()[:8]
                         soll[doc_id] = {"id": doc_id, "datum": datum, "titel": titel, "quelle": "cookidoo",
                                         "zeitMin": round(sek / 60) if sek else None, "bild": bild,
