@@ -187,12 +187,48 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return False
 
     # ------------------------------------------------------------ Cookidoo-Speiseplan
+    def _cookidoo_api(self):
+        """Die angemeldete Cookidoo-Verbindung der offiziellen Cookidoo-Integration mitbenutzen (liefert Fotos)."""
+        for e in self.hass.config_entries.async_entries("cookidoo"):
+            api = getattr(getattr(e, "runtime_data", None), "cookidoo", None)
+            if api is not None and hasattr(api, "get_recipes_in_calendar_week"):
+                return api
+        return None
+
+    async def _cookidoo_plan_api(self, api, von: date) -> dict[str, dict] | None:
+        soll: dict[str, dict] = {}
+        try:
+            for woche in range(5):
+                tage = await api.get_recipes_in_calendar_week(von + timedelta(days=7 * woche))
+                for tag in tage or []:
+                    try:
+                        datum = date.fromisoformat(str(getattr(tag, "id", ""))[:10]).isoformat()
+                    except ValueError:
+                        continue
+                    for r in getattr(tag, "recipes", None) or []:
+                        titel = getattr(r, "name", None) or "Cookidoo-Rezept"
+                        bild = getattr(r, "image", None) or getattr(r, "thumbnail", None)
+                        if bild:
+                            bild = bild.replace("{transformation}", "t_web_rdp_recipe_584x480_1_5x")
+                        sek = getattr(r, "total_time", None)
+                        doc_id = "cookidoo-" + datum + "-" + hashlib.sha1(titel.encode()).hexdigest()[:8]
+                        soll[doc_id] = {"id": doc_id, "datum": datum, "titel": titel, "quelle": "cookidoo",
+                                        "zeitMin": round(sek / 60) if sek else None, "bild": bild,
+                                        "url": getattr(r, "url", None), "cookidooId": getattr(r, "id", None)}
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Cookidoo-Wochenplan über die API nicht lesbar: %s", err)
+            return None
+        return soll
+
     async def _cookidoo_plan(self) -> bool:
         entity = self._option(CONF_COOKIDOO_KALENDER)
         if self.hass.states.get(entity) is None:
             return False
         heute = dt_util.now().date()
-        von, bis = heute - timedelta(days=7), heute + timedelta(days=28)
+        von = heute - timedelta(days=heute.weekday() + 7)  # Montag der Vorwoche
+        bis = von + timedelta(days=34)
+        if (api := self._cookidoo_api()) and (soll := await self._cookidoo_plan_api(api, von)) is not None:
+            return await self._plan_abgleichen(soll, von, bis)
         try:
             antwort = await self.hass.services.async_call(
                 "calendar", "get_events",
@@ -214,9 +250,12 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     pass
             doc_id = "cookidoo-" + tag + "-" + hashlib.sha1(titel.encode()).hexdigest()[:8]
             soll[doc_id] = {"id": doc_id, "datum": tag, "titel": titel, "quelle": "cookidoo", "zeitMin": minuten}
+        return await self._plan_abgleichen(soll, von, bis)
+
+    async def _plan_abgleichen(self, soll: dict[str, dict], von: date, bis: date) -> bool:
         ist = {d["id"]: d for d in self.plan if d.get("quelle") == "cookidoo"}
         setzen = [d for k, d in soll.items() if k not in ist
-                  or any(ist[k].get(f) != d[f] for f in ("datum", "titel", "zeitMin"))]
+                  or any(ist[k].get(f) != d.get(f) for f in d if f != "id")]
         loeschen = [k for k, d in ist.items() if k not in soll and von.isoformat() <= str(d.get("datum")) <= bis.isoformat()]
         if setzen or loeschen:
             await self.fb.schreiben("plan", setzen=setzen, loeschen=loeschen)
