@@ -26,17 +26,10 @@ class EssensplanerKochCard extends HTMLElement {
     return t.ende ? Math.max(0, Math.round((Date.parse(t.ende) - Date.now()) / 1000)) : 0;
   }
   _fmt(sek) { const m = Math.floor(sek / 60), s = sek % 60; return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`; }
-  // Prognose: geplante Gesamtzeit ab Start; ist sie überschritten, aus dem bisherigen Tempo pro Schritt hochrechnen.
-  // Laufende Timer verlängern die Prognose, wenn sie später enden.
+  // Prognose: Start + Gesamtzeit laut Rezept; ein laufender Timer, der später endet, schiebt das Ende nach hinten.
   _prognose() {
     const z = this._zeit; if (!z || !z.start) return null;
-    const jetzt = Date.now();
     let ende = z.min ? z.start + z.min * 60000 : null;
-    if (z.nr > 1) {
-      const proSchritt = (jetzt - z.start) / (z.nr - 1);
-      const hoch = jetzt + proSchritt * (z.n - z.nr + 1);
-      if (!ende || ende < jetzt + 60000) ende = Math.max(ende || 0, hoch);
-    }
     for (const t of this._timer || []) if (t.ende && !t.pausiert) ende = Math.max(ende || 0, Date.parse(t.ende));
     return ende;
   }
@@ -141,7 +134,7 @@ EssensplanerKochCard.css = `
 :host { --gr: #3b6d11; --gr-d: #27500a; --gr-h: #eaf3de; --gr-m: #c0dd97; }
 ha-card { overflow: hidden; }
 .kopf { display: flex; gap: 16px; padding: 16px 18px 4px; align-items: stretch; }
-.foto { flex: none; width: 132px; height: 132px; border-radius: 18px; background: var(--gr-h) center/cover; display: grid; place-items: center; color: var(--gr); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+.foto { flex: none; width: 200px; height: 200px; border-radius: 20px; background: var(--gr-h) center/cover; display: grid; place-items: center; color: var(--gr); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
 .foto ha-icon { --mdc-icon-size: 48px; }
 .kopf-inhalt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .marke { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: .3px; background: var(--gr-h); color: var(--gr-d); padding: 3px 10px 3px 6px; border-radius: 999px; }
@@ -153,7 +146,10 @@ ha-card { overflow: hidden; }
 .zeiten small { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--secondary-text-color); }
 .zeiten b { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
 .zeiten .rest { background: var(--gr); } .zeiten .rest small { color: var(--gr-m); } .zeiten .rest b { color: #fff; }
-@media (max-width: 480px) { .foto { width: 96px; height: 96px; border-radius: 14px; } .titel { font-size: 19px; } .zeiten b { font-size: 15px; } }
+.kopf-inhalt { justify-content: center; }
+.zeiten { margin-top: 10px; }
+@media (max-width: 700px) { .foto { width: 150px; height: 150px; } }
+@media (max-width: 480px) { .foto { width: 110px; height: 110px; border-radius: 14px; } .titel { font-size: 19px; } .zeiten b { font-size: 15px; } }
 .meta span { display: inline-flex; align-items: center; gap: 4px; }
 .meta ha-icon { --mdc-icon-size: 16px; }
 .fort { padding: 12px 18px 0; }
