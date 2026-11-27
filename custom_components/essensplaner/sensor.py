@@ -15,7 +15,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
 
 
 BEKANNT = {"id", "aktiv", "rezeptId", "titel", "bild", "schritt", "anzahl", "portionen", "text", "naechster", "abschnitt",
-           "thermomix", "timerMin", "timer", "wer", "uid", "gestartet", "zeitMin", "zuletzt", "geaendertAm", "geaendertVon"}
+           "thermomix", "timerMin", "timer", "wer", "weitere", "uid", "gestartet", "zeitMin", "zuletzt", "geaendertAm", "geaendertVon"}
 
 
 class KochSchritt(EssensplanerEntitaet, SensorEntity):
@@ -49,6 +49,7 @@ class KochSchritt(EssensplanerEntitaet, SensorEntity):
             "fortschritt": round(s / n * 100) if n else 0,
             "text": k.get("text"),
             "naechster_schritt": k.get("naechster") or None,
+            "weitere_schritte": k.get("weitere") or [],
             "abschnitt": k.get("abschnitt"),
             "thermomix": k.get("thermomix") or None,
             "timer_vorschlag_min": k.get("timerMin"),
