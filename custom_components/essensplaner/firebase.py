@@ -10,7 +10,9 @@ from typing import Any
 
 import aiohttp
 
-from .const import API_KEY, PROJEKT
+from urllib.parse import quote
+
+from .const import API_KEY, BUCKET, PROJEKT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -158,6 +160,20 @@ class Firebase:
             token = roh.get("nextPageToken")
             if not token:
                 return aus
+
+    async def hochladen(self, pfad: str, daten: bytes, typ: str) -> str:
+        """Datei nach Firebase Storage laden, gibt die Download-Adresse zurück."""
+        token = await self._token()
+        url = f"https://firebasestorage.googleapis.com/v0/b/{BUCKET}/o"
+        async with self._session.post(url, params={"uploadType": "media", "name": pfad}, data=daten,
+                                      headers={"Authorization": f"Firebase {token}", "Content-Type": typ,
+                                               "Cache-Control": "public,max-age=31536000"},
+                                      timeout=aiohttp.ClientTimeout(total=40)) as r:
+            antwort = await r.json(content_type=None)
+            if r.status >= 400:
+                raise FirebaseFehler(f"Upload: HTTP {r.status} {antwort}")
+        dl = (antwort.get("downloadTokens") or "").split(",")[0]
+        return f"https://firebasestorage.googleapis.com/v0/b/{BUCKET}/o/{quote(pfad, safe='')}?alt=media&token={dl}"
 
     async def felder(self, sammlung: str, felder: list[str]) -> dict[str, dict]:
         """Einige Felder aller Dokumente lesen."""

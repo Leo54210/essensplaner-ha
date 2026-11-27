@@ -6,6 +6,7 @@ DOMAIN = "essensplaner"
 # Öffentliche Firebase-Konfiguration der App (kein Geheimnis)
 API_KEY = "AIzaSyCkKibW-KdRT2l18X3hGmJ1YsoESRlLXaY"
 PROJEKT = "essensplaner-9d16e"
+BUCKET = "essensplaner-9d16e.firebasestorage.app"
 
 CONF_EMAIL = "email"
 CONF_REFRESH = "refresh_token"

@@ -16,7 +16,8 @@ from homeassistant.util import dt as dt_util
 from .cookidoo_import import aufraeumen, gespeicherte_rezepte, rezept_aus_eigenem, rezepte_importieren, schritte_auffrischen
 from .const import (CONF_COOKIDOO_ABONNIERT, CONF_COOKIDOO_AUFRAEUMEN, CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_REZEPTE, COOKIDOO_REZEPTE_ALLE, CONF_COOKIDOO_TODO, CONF_REFRESH, COOKIDOO_JEDE_N,
                     COOKIDOO_PLAN_JEDE_N, DOMAIN, INTERVALL, QUELLE_COOKIDOO)
-from .firebase import AnmeldeFehler, Firebase, FirebaseFehler
+from .firebase import AnmeldeFehler, Firebase, FirebaseFehler, neue_id
+from .web_import import ImportFehler, bild_laden, rezept_laden
 from .lebensmittel import basis_menge, bereich_raten, namens_schluessel, zeile_lesen
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._rezepte_import_am: datetime | None = None
         self._rezepte_import_laeuft = False
         self.letzter_import: dict[str, Any] = {}
+        self._auftraege_laufen: set[str] = set()
 
     # ------------------------------------------------------------ Hilfen
     def _option(self, key: str) -> str | None:
@@ -69,6 +71,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if await self._cookidoo_plan():
                     await self._neu_laden("plan", erzwingen=True)
             self._rezepte_import_starten()
+            await self._auftraege_pruefen()
         except AnmeldeFehler as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except FirebaseFehler as err:
@@ -242,6 +245,50 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             rid = ("ckc-" if d.pop("_eigen") else "ck-") + str(d.get("cookidooId"))
             d["rezeptId"] = rid if rid in vorhanden else None
         return soll
+
+    # ------------------------------------------------------------ Aufträge aus der App (Rezept-Import per Link)
+    async def _auftraege_pruefen(self) -> None:
+        meta = await self.fb.lesen("meta/auftraege")
+        version = (meta or {}).get("version", 0)
+        if self._versionen.get("auftraege") == version:
+            return
+        self._versionen["auftraege"] = version
+        for a in await self.fb.liste("auftraege"):
+            if a.get("status") == "neu" and a["id"] not in self._auftraege_laufen:
+                self._auftraege_laufen.add(a["id"])
+                self.entry.async_create_background_task(self.hass, self._auftrag(a), f"essensplaner_auftrag_{a['id']}")
+
+    async def _auftrag(self, a: dict) -> None:
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+        session = async_get_clientsession(self.hass)
+        try:
+            await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "laeuft"}], zaehler=False)
+            rezept = await rezept_laden(session, a.get("url", ""))
+            rid = neue_id()
+            bild_url = rezept.pop("_bild", None)
+            rezept |= {"id": rid, "bild": None, "bildPfad": None, "erstelltVon": a.get("von"), "erstelltAm": datetime.now(timezone.utc)}
+            if bild_url and (b := await bild_laden(session, bild_url)):
+                endung = "png" if "png" in b[1] else "webp" if "webp" in b[1] else "jpg"
+                pfad = f"rezepte/{rid}/titel-import.{endung}"
+                try:
+                    rezept["bild"] = await self.fb.hochladen(pfad, b[0], b[1])
+                    rezept["bildPfad"] = pfad
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.warning("Foto nicht hochgeladen, verwende Original-Link: %s", err)
+                    rezept["bild"] = bild_url
+            await self.fb.schreiben("rezepte", setzen=[rezept], zaehler=False)
+            await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "rezeptId": rid, "titel": rezept["titel"]}], zaehler=False)
+            _LOGGER.info("Rezept „%s“ von %s übernommen", rezept["titel"], rezept["url"])
+        except ImportFehler as err:
+            await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fehler", "meldung": str(err)}], zaehler=False)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Rezept-Import fehlgeschlagen: %s", err)
+            try:
+                await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fehler", "meldung": "Unerwarteter Fehler beim Import."}], zaehler=False)
+            except Exception:  # noqa: BLE001
+                pass
+        finally:
+            self._auftraege_laufen.discard(a["id"])
 
     # ------------------------------------------------------------ gespeicherte Cookidoo-Rezepte
     def _rezepte_import_starten(self, erzwingen: bool = False) -> None:
