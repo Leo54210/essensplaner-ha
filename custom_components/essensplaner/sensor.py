@@ -1,0 +1,58 @@
+"""Sensor: aktueller Schritt des gerade gekochten Rezepts."""
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+
+from .entity import EssensplanerEntitaet
+
+
+async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
+    async_add_entities([KochSchritt(entry.runtime_data)])
+
+
+class KochSchritt(EssensplanerEntitaet, SensorEntity):
+    """Zustand = Schrittnummer (0 = es wird gerade nicht gekocht)."""
+
+    _attr_icon = "mdi:chef-hat"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, koordinator) -> None:
+        super().__init__(koordinator, "kochschritt")
+
+    @property
+    def native_value(self) -> int:
+        k = self.coordinator.kochen
+        return int(k.get("schritt") or 0) if self.coordinator.kocht() else 0
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        k = self.coordinator.kochen or {}
+        aktiv = self.coordinator.kocht()
+        if not aktiv:
+            return {"status": "kocht nicht", "zuletzt_rezept": k.get("titel"), "zuletzt": k.get("zuletzt")}
+        n = int(k.get("anzahl") or 0)
+        s = int(k.get("schritt") or 0)
+        timer = [t for t in (k.get("timer") or []) if not t.get("fertig")]
+        return {
+            "status": "kocht",
+            "rezept": k.get("titel"),
+            "rezept_id": k.get("rezeptId"),
+            "anzahl_schritte": n,
+            "fortschritt": round(s / n * 100) if n else 0,
+            "text": k.get("text"),
+            "naechster_schritt": k.get("naechster") or None,
+            "abschnitt": k.get("abschnitt"),
+            "thermomix": k.get("thermomix") or None,
+            "timer_vorschlag_min": k.get("timerMin"),
+            "portionen": k.get("portionen"),
+            "timer": timer,
+            "naechster_timer_ende": min((t["ende"] for t in timer if t.get("ende")), default=None),
+            "wer": k.get("wer"),
+            "bild": k.get("bild"),
+            "rezept_link": f"https://essensplaner-9d16e.web.app/#/rezept/{k.get('rezeptId')}" if k.get("rezeptId") else None,
+            "zuletzt": k.get("zuletzt"),
+        }

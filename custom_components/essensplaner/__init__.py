@@ -11,7 +11,7 @@ from .const import CONF_REFRESH
 from .coordinator import EssensplanerKoordinator
 from .firebase import AnmeldeFehler, Firebase
 
-PLATTFORMEN = [Platform.TODO, Platform.CALENDAR]
+PLATTFORMEN = [Platform.TODO, Platform.CALENDAR, Platform.SENSOR]
 
 type EssensplanerEintrag = ConfigEntry[EssensplanerKoordinator]
 

@@ -38,6 +38,9 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._rezepte_import_laeuft = False
         self.letzter_import: dict[str, Any] = {}
         self._auftraege_laufen: set[str] = set()
+        self.kochen: dict[str, Any] = {}
+        self._ck_zeit = datetime.min.replace(tzinfo=timezone.utc)
+        self._plan_zeit = datetime.min.replace(tzinfo=timezone.utc)
 
     # ------------------------------------------------------------ Hilfen
     def _option(self, key: str) -> str | None:
@@ -64,14 +67,18 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             await self._neu_laden("einkauf")
             await self._neu_laden("plan")
-            if self._option(CONF_COOKIDOO_TODO) and (self._runde % COOKIDOO_JEDE_N == 1):
+            jetzt = datetime.now(timezone.utc)
+            if self._option(CONF_COOKIDOO_TODO) and jetzt - self._ck_zeit >= timedelta(seconds=30):
+                self._ck_zeit = jetzt
                 if await self._cookidoo_einkauf():
                     await self._neu_laden("einkauf", erzwingen=True)
-            if self._option(CONF_COOKIDOO_KALENDER) and (self._runde % COOKIDOO_PLAN_JEDE_N == 1):
+            if self._option(CONF_COOKIDOO_KALENDER) and jetzt - self._plan_zeit >= timedelta(minutes=5):
+                self._plan_zeit = jetzt
                 if await self._cookidoo_plan():
                     await self._neu_laden("plan", erzwingen=True)
             self._rezepte_import_starten()
             await self._auftraege_pruefen()
+            await self._kochen_lesen()
         except AnmeldeFehler as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except FirebaseFehler as err:
@@ -80,7 +87,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise UpdateFailed(f"{type(err).__name__}: {err}") from err
         finally:
             self._token_merken()
-        return {"einkauf": self.einkauf, "plan": self.plan}
+        return {"einkauf": self.einkauf, "plan": self.plan, "kochen": self.kochen}
 
     async def aktualisieren(self) -> None:
         """Nach eigenen Änderungen sofort neu laden."""
@@ -245,6 +252,22 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             rid = ("ckc-" if d.pop("_eigen") else "ck-") + str(d.get("cookidooId"))
             d["rezeptId"] = rid if rid in vorhanden else None
         return soll
+
+    # ------------------------------------------------------------ laufende Kochsitzung
+    def kocht(self) -> bool:
+        k = self.kochen or {}
+        if not k.get("aktiv"):
+            return False
+        try:  # eine vergessene Sitzung zählt nach 3 Stunden ohne Bewegung nicht mehr
+            zuletzt = datetime.fromisoformat(str(k.get("zuletzt")).replace("Z", "+00:00"))
+            return datetime.now(timezone.utc) - zuletzt < timedelta(hours=3)
+        except ValueError:
+            return True
+
+    async def _kochen_lesen(self) -> None:
+        self.kochen = await self.fb.lesen("kochen/aktiv") or {}
+        # während gekocht wird alle 2 Sekunden nachsehen, sonst alle 10
+        self.update_interval = timedelta(seconds=2) if self.kocht() else INTERVALL
 
     # ------------------------------------------------------------ Aufträge aus der App (Rezept-Import per Link)
     async def _auftraege_pruefen(self) -> None:

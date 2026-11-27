@@ -53,6 +53,11 @@
       "essensplan": {
         "name": "Meal plan"
       }
+    },
+    "sensor": {
+      "kochschritt": {
+        "name": "Cooking step"
+      }
     }
   }
 }
