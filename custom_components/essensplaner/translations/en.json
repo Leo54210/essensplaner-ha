@@ -35,7 +35,8 @@
         "description": "Optional: import the Cookidoo shopping list and meal plan into the app.",
         "data": {
           "cookidoo_todo": "Cookidoo shopping list",
-          "cookidoo_kalender": "Cookidoo meal plan"
+          "cookidoo_kalender": "Cookidoo meal plan",
+          "cookidoo_rezepte": "Import saved Cookidoo recipes"
         }
       }
     }

@@ -9,6 +9,7 @@ _DATEN = json.loads((Path(__file__).parent / "lebensmittel.json").read_text(enco
 STICHWORTE: list = _DATEN["stichworte"]
 EINHEITEN: list[str] = _DATEN["einheiten"]
 BEREICHE: dict[str, str] = {b["id"]: b["name"] for b in _DATEN["bereiche"]}
+VORRAT: list[str] = _DATEN.get("vorrat", [])
 
 _ALIAS = {"liter": "l", "gramm": "g", "kilo": "kg", "kilogramm": "kg", "stück": "Stk.", "stk": "Stk.",
           "packung": "Pck.", "päckchen": "Pck.", "pck": "Pck.", "esslöffel": "EL", "teelöffel": "TL"}
@@ -124,3 +125,10 @@ def menge_text(wert, einheit: str | None) -> str:
     else:
         txt = (str(round(w, 2)).rstrip("0").rstrip(".") if "." in str(round(w, 2)) else str(round(w, 2))).replace(".", ",")
     return f"{txt} {e}" if e else txt
+
+
+def vorrat_raten(name: str) -> bool:
+    n = (name or "").lower().strip()
+    if bereich_raten(n) == "gewuerze":
+        return True
+    return any(n == w or n.startswith(w + " ") or n.endswith(" " + w) for w in VORRAT)

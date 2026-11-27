@@ -35,7 +35,8 @@
         "description": "Optional: Cookidoo-Einkaufsliste und -Speiseplan in die App übernehmen. Leer lassen, um den Abgleich abzuschalten.",
         "data": {
           "cookidoo_todo": "Cookidoo-Einkaufsliste",
-          "cookidoo_kalender": "Cookidoo-Speiseplan"
+          "cookidoo_kalender": "Cookidoo-Speiseplan",
+          "cookidoo_rezepte": "Gespeicherte Cookidoo-Rezepte in die Rezeptdatenbank übernehmen"
         }
       }
     }

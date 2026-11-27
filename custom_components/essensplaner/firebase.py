@@ -144,8 +144,23 @@ class Firebase:
             if not token:
                 return aus
 
+    async def ids(self, sammlung: str, feld: str) -> dict[str, Any]:
+        """Nur ein Feld aller Dokumente lesen (spart Datenvolumen)."""
+        aus, token = {}, None
+        while True:
+            params: list = [("pageSize", 300), ("mask.fieldPaths", feld)]
+            if token:
+                params.append(("pageToken", token))
+            roh = await self._anfrage("GET", f"{FS_URL}/{sammlung}", params=params) or {}
+            for d in roh.get("documents", []):
+                dd = dokument(d)
+                aus[dd["id"]] = dd.get(feld)
+            token = roh.get("nextPageToken")
+            if not token:
+                return aus
+
     async def schreiben(self, sammlung: str, *, neu: list[dict] = (), aendern: list[dict] = (),
-                        setzen: list[dict] = (), loeschen: list[str] = ()) -> None:
+                        setzen: list[dict] = (), loeschen: list[str] = (), zaehler: bool = True) -> None:
         """Mehrere Änderungen in einem Rutsch; erhöht den Änderungszähler meta/<sammlung>,
         damit die App und HA wissen, dass neu geladen werden muss."""
         jetzt = datetime.now(timezone.utc)
@@ -172,8 +187,9 @@ class Firebase:
             writes.append({"delete": f"{DB}/{sammlung}/{doc_id}"})
         if not writes:
             return
-        writes.append({"transform": {"document": f"{DB}/meta/{sammlung}", "fieldTransforms": [
+        if zaehler:
+            writes.append({"transform": {"document": f"{DB}/meta/{sammlung}", "fieldTransforms": [
             {"fieldPath": "version", "increment": {"integerValue": "1"}},
-            {"fieldPath": "am", "setToServerValue": "REQUEST_TIME"}]}})
+                {"fieldPath": "am", "setToServerValue": "REQUEST_TIME"}]}})
         for i in range(0, len(writes), 450):
             await self._anfrage("POST", f"{FS_URL}:commit", json={"writes": writes[i:i + 450]})

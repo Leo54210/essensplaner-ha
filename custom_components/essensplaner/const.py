@@ -18,3 +18,5 @@ COOKIDOO_JEDE_N = 3          # Cookidoo-Einkaufsliste alle 3 Durchläufe (30 s)
 COOKIDOO_PLAN_JEDE_N = 30    # Cookidoo-Speiseplan alle 30 Durchläufe (5 min)
 
 QUELLE_COOKIDOO = {"id": "cookidoo", "titel": "Cookidoo"}
+CONF_COOKIDOO_REZEPTE = "cookidoo_rezepte"
+COOKIDOO_REZEPTE_ALLE = timedelta(hours=12)

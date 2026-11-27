@@ -13,7 +13,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .const import (CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_TODO, CONF_REFRESH, COOKIDOO_JEDE_N,
+from .cookidoo_import import gespeicherte_rezepte, rezept_aus_eigenem, rezepte_importieren
+from .const import (CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_REZEPTE, COOKIDOO_REZEPTE_ALLE, CONF_COOKIDOO_TODO, CONF_REFRESH, COOKIDOO_JEDE_N,
                     COOKIDOO_PLAN_JEDE_N, DOMAIN, INTERVALL, QUELLE_COOKIDOO)
 from .firebase import AnmeldeFehler, Firebase, FirebaseFehler
 from .lebensmittel import basis_menge, bereich_raten, namens_schluessel, zeile_lesen
@@ -32,6 +33,9 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._runde = 0
         self._store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.cookidoo")
         self._bekannt: set[str] | None = None
+        self._rezepte_import_am: datetime | None = None
+        self._rezepte_import_laeuft = False
+        self.letzter_import: dict[str, Any] = {}
 
     # ------------------------------------------------------------ Hilfen
     def _option(self, key: str) -> str | None:
@@ -64,6 +68,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self._option(CONF_COOKIDOO_KALENDER) and (self._runde % COOKIDOO_PLAN_JEDE_N == 1):
                 if await self._cookidoo_plan():
                     await self._neu_laden("plan", erzwingen=True)
+            self._rezepte_import_starten()
         except AnmeldeFehler as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except FirebaseFehler as err:
@@ -214,11 +219,54 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         doc_id = "cookidoo-" + datum + "-" + hashlib.sha1(titel.encode()).hexdigest()[:8]
                         soll[doc_id] = {"id": doc_id, "datum": datum, "titel": titel, "quelle": "cookidoo",
                                         "zeitMin": round(sek / 60) if sek else None, "bild": bild,
-                                        "url": getattr(r, "url", None), "cookidooId": getattr(r, "id", None)}
+                                        "url": getattr(r, "url", None), "cookidooId": getattr(r, "id", None),
+                                        "_eigen": bool(getattr(r, "is_custom", False))}
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Cookidoo-Wochenplan über die API nicht lesbar: %s", err)
             return None
+        # Rezepte des Wochenplans in die Rezeptdatenbank übernehmen und verknüpfen (für Zutaten & Kochmodus)
+        try:
+            vorhanden = set(await self.fb.ids("rezepte", "quelle"))
+            fehlend = {d["cookidooId"]: [] for d in soll.values() if d.get("cookidooId") and not d["_eigen"]}
+            await rezepte_importieren(api, self.fb, vorhanden, fehlend)
+            for d in soll.values():
+                if d["_eigen"] and d.get("cookidooId") and f"ckc-{d['cookidooId']}" not in vorhanden and hasattr(api, "get_custom_recipe"):
+                    eigen = rezept_aus_eigenem(await api.get_custom_recipe(d["cookidooId"]))
+                    await self.fb.schreiben("rezepte", setzen=[{**eigen, "erstelltAm": datetime.now(timezone.utc)}], zaehler=False)
+            vorhanden = set(await self.fb.ids("rezepte", "quelle"))
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Rezepte aus dem Cookidoo-Wochenplan nicht übernommen: %s", err)
+        for d in soll.values():
+            rid = ("ckc-" if d.pop("_eigen") else "ck-") + str(d.get("cookidooId"))
+            d["rezeptId"] = rid if rid in vorhanden else None
         return soll
+
+    # ------------------------------------------------------------ gespeicherte Cookidoo-Rezepte
+    def _rezepte_import_starten(self, erzwingen: bool = False) -> None:
+        if self._rezepte_import_laeuft or not self.entry.options.get(CONF_COOKIDOO_REZEPTE, True):
+            return
+        jetzt = datetime.now(timezone.utc)
+        if not erzwingen and self._rezepte_import_am and jetzt - self._rezepte_import_am < COOKIDOO_REZEPTE_ALLE:
+            return
+        api = self._cookidoo_api()
+        if api is None:
+            return
+        self._rezepte_import_am = jetzt
+        self._rezepte_import_laeuft = True
+        self.entry.async_create_background_task(self.hass, self._rezepte_import(api), "essensplaner_cookidoo_rezepte")
+
+    async def _rezepte_import(self, api) -> None:
+        try:
+            ids, eigene = await gespeicherte_rezepte(api)
+            vorhanden = set(await self.fb.ids("rezepte", "quelle"))
+            neu = await rezepte_importieren(api, self.fb, vorhanden, ids, eigene)
+            self.letzter_import = {"am": datetime.now(timezone.utc).isoformat(), "gespeichert": len(ids) + len(eigene), "neu": neu}
+            _LOGGER.info("Cookidoo-Rezepte abgeglichen: %s gespeichert, %s neu übernommen", len(ids) + len(eigene), neu)
+        except Exception as err:  # noqa: BLE001
+            self.letzter_import = {"am": datetime.now(timezone.utc).isoformat(), "fehler": str(err)}
+            _LOGGER.warning("Cookidoo-Rezepte nicht abgeglichen: %s", err)
+        finally:
+            self._rezepte_import_laeuft = False
 
     async def _cookidoo_plan(self) -> bool:
         entity = self._option(CONF_COOKIDOO_KALENDER)
