@@ -26,15 +26,41 @@ class EssensplanerKochCard extends HTMLElement {
     return t.ende ? Math.max(0, Math.round((Date.parse(t.ende) - Date.now()) / 1000)) : 0;
   }
   _fmt(sek) { const m = Math.floor(sek / 60), s = sek % 60; return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`; }
+  // Prognose: geplante Gesamtzeit ab Start; ist sie überschritten, aus dem bisherigen Tempo pro Schritt hochrechnen.
+  // Laufende Timer verlängern die Prognose, wenn sie später enden.
+  _prognose() {
+    const z = this._zeit; if (!z || !z.start) return null;
+    const jetzt = Date.now();
+    let ende = z.min ? z.start + z.min * 60000 : null;
+    if (z.nr > 1) {
+      const proSchritt = (jetzt - z.start) / (z.nr - 1);
+      const hoch = jetzt + proSchritt * (z.n - z.nr + 1);
+      if (!ende || ende < jetzt + 60000) ende = Math.max(ende || 0, hoch);
+    }
+    for (const t of this._timer || []) if (t.ende && !t.pausiert) ende = Math.max(ende || 0, Date.parse(t.ende));
+    return ende;
+  }
+  _uhrzeit(ms) { return new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }); }
   _uhren() {
     const w = this.shadowRoot?.getElementById("w"); if (!w || !this._timer) return;
+    const st = w.querySelector("#z-start"), en = w.querySelector("#z-ende"), re = w.querySelector("#z-rest");
+    if (st && this._zeit?.start) {
+      st.textContent = this._uhrzeit(this._zeit.start);
+      const ende = this._prognose();
+      if (ende) {
+        en.textContent = this._uhrzeit(ende);
+        const r = Math.max(0, Math.round((ende - Date.now()) / 1000));
+        re.textContent = r > 0 ? this._fmt(r) : "gleich fertig";
+      } else { en.textContent = "–"; re.textContent = "–"; }
+    }
     w.querySelectorAll("[data-timer]").forEach((el) => {
       const t = this._timer[+el.dataset.timer]; if (!t) return;
       const r = this._rest(t);
       el.querySelector(".zeit").textContent = r > 0 ? this._fmt(r) : "Fertig!";
       el.classList.toggle("fertig", r <= 0 && !t.pausiert);
       const ring = el.querySelector(".ring-fg");
-      if (ring && t.gesamt) ring.style.strokeDashoffset = String(113 * (1 - Math.min(1, r / t.gesamt)));
+      if (ring && t.gesamt) { const u = +(ring.dataset.u || 113); ring.style.strokeDashoffset = String(u * (1 - Math.min(1, r / t.gesamt))); }
+      const ende = el.querySelector(".t-ende"); if (ende && t.ende) ende.textContent = `fertig um ${this._uhrzeit(Date.parse(t.ende))}`;
     });
   }
   _render() {
@@ -47,16 +73,35 @@ class EssensplanerKochCard extends HTMLElement {
     this._timer = (a.timer || []).map((t) => ({ ...t, gesamt: t.dauerSek || Math.max(this._rest(t), 1) }));
     const bild = a.bild ? `style="background-image:url('${this._e(a.bild)}')"` : "";
     const punkte = Array.from({ length: Math.min(n, 24) }, (_, i) => `<i class="${i + 1 < nr ? "ok" : i + 1 === nr ? "jetzt" : ""}"></i>`).join("");
+    this._zeit = { start: a.gestartet ? Date.parse(a.gestartet) : null, min: a.rezept_zeit_min || null, nr, n };
+    // der Timer, der als Nächstes abläuft, wird groß hervorgehoben
+    let held = -1;
+    this._timer.forEach((t, i) => { if (held < 0 || (this._rest(t) < this._rest(this._timer[held]) && !t.pausiert) || this._timer[held].pausiert) held = i; });
     w.innerHTML = `
-      <div class="kopf ${a.bild ? "mitbild" : ""}" ${bild}>
-        <div class="schleier"></div>
+      <div class="kopf">
+        <div class="foto" ${bild}>${a.bild ? "" : `<ha-icon icon="mdi:silverware-fork-knife"></ha-icon>`}</div>
         <div class="kopf-inhalt">
           <div class="marke"><ha-icon icon="mdi:chef-hat"></ha-icon> Es wird gekocht${a.wer ? ` · ${this._e(a.wer)}` : ""}</div>
           <div class="titel">${this._e(a.rezept)}</div>
           <div class="meta">${a.portionen ? `<span><ha-icon icon="mdi:account-group"></ha-icon>${a.portionen} Portionen</span>` : ""}<span><ha-icon icon="mdi:format-list-numbered"></ha-icon>${n} Schritte</span></div>
+          <div class="zeiten">
+            <div><small>Start</small><b id="z-start">–</b></div>
+            <div><small>Fertig ca.</small><b id="z-ende">–</b></div>
+            <div class="rest"><small>Restzeit</small><b id="z-rest">–</b></div>
+          </div>
         </div>
       </div>
       <div class="fort"><div class="balken"><b style="width:${pct}%"></b></div><div class="punkte">${punkte}</div></div>
+      ${held >= 0 ? (() => { const t = this._timer[held]; return `
+      <div class="held ${t.pausiert ? "pause" : ""}" data-timer="${held}">
+        <svg viewBox="0 0 120 120"><circle class="hring-bg" cx="60" cy="60" r="54"/><circle class="ring-fg hring-fg" data-u="339.3" cx="60" cy="60" r="54"/></svg>
+        <div class="held-text">
+          <div class="held-marke"><ha-icon icon="mdi:timer-sand"></ha-icon>${t.pausiert ? "Timer pausiert" : "Timer läuft"}</div>
+          <div class="zeit">${this._fmt(this._rest(t))}</div>
+          <div class="held-name">${this._e(t.name)}</div>
+          <div class="t-ende"></div>
+        </div>
+      </div>`; })() : ""}
       <div class="schritt">
         <div class="nr"><span>${nr}</span><small>von ${n}</small></div>
         <div class="text">
@@ -68,7 +113,7 @@ class EssensplanerKochCard extends HTMLElement {
           </div>
         </div>
       </div>
-      ${this._timer.length ? `<div class="timer">${this._timer.map((t, i) => `
+      ${this._timer.length > 1 || (this._timer.length && held < 0) ? `<div class="timer">${this._timer.map((t, i) => i === held ? "" : `
         <div class="t ${t.pausiert ? "pause" : ""}" data-timer="${i}">
           <svg viewBox="0 0 40 40"><circle class="ring-bg" cx="20" cy="20" r="18"/><circle class="ring-fg" cx="20" cy="20" r="18"/></svg>
           <div><div class="zeit">${this._fmt(this._rest(t))}</div><div class="tname">${this._e(t.name)}${t.pausiert ? " · pausiert" : ""}</div></div>
@@ -95,14 +140,20 @@ class EssensplanerKochCard extends HTMLElement {
 EssensplanerKochCard.css = `
 :host { --gr: #3b6d11; --gr-d: #27500a; --gr-h: #eaf3de; --gr-m: #c0dd97; }
 ha-card { overflow: hidden; }
-.kopf { position: relative; min-height: 120px; background: var(--gr) center/cover; color: #fff; display: flex; align-items: flex-end; }
-.kopf.mitbild { min-height: 170px; }
-.schleier { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20,40,5,.15) 0%, rgba(20,40,5,.82) 100%); }
-.kopf-inhalt { position: relative; padding: 16px 18px 14px; width: 100%; }
-.marke { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; letter-spacing: .3px; background: rgba(255,255,255,.18); padding: 3px 10px 3px 6px; border-radius: 999px; backdrop-filter: blur(4px); }
+.kopf { display: flex; gap: 16px; padding: 16px 18px 4px; align-items: stretch; }
+.foto { flex: none; width: 132px; height: 132px; border-radius: 18px; background: var(--gr-h) center/cover; display: grid; place-items: center; color: var(--gr); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+.foto ha-icon { --mdc-icon-size: 48px; }
+.kopf-inhalt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.marke { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: .3px; background: var(--gr-h); color: var(--gr-d); padding: 3px 10px 3px 6px; border-radius: 999px; }
 .marke ha-icon { --mdc-icon-size: 16px; }
-.titel { font-size: 24px; font-weight: 700; line-height: 1.15; margin-top: 8px; text-shadow: 0 1px 8px rgba(0,0,0,.3); }
-.meta { display: flex; gap: 14px; margin-top: 6px; font-size: 13px; opacity: .95; }
+.titel { font-size: 22px; font-weight: 800; line-height: 1.2; color: var(--primary-text-color); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.meta { display: flex; gap: 14px; font-size: 13px; color: var(--secondary-text-color); }
+.zeiten { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: auto; padding-top: 6px; }
+.zeiten > div { background: var(--secondary-background-color, #f6f4ef); border-radius: 12px; padding: 6px 10px; display: flex; flex-direction: column; }
+.zeiten small { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; color: var(--secondary-text-color); }
+.zeiten b { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--primary-text-color); }
+.zeiten .rest { background: var(--gr); } .zeiten .rest small { color: var(--gr-m); } .zeiten .rest b { color: #fff; }
+@media (max-width: 480px) { .foto { width: 96px; height: 96px; border-radius: 14px; } .titel { font-size: 19px; } .zeiten b { font-size: 15px; } }
 .meta span { display: inline-flex; align-items: center; gap: 4px; }
 .meta ha-icon { --mdc-icon-size: 16px; }
 .fort { padding: 12px 18px 0; }
@@ -145,6 +196,22 @@ ha-card { overflow: hidden; }
 .ruhe-titel { font-size: 13px; font-weight: 700; color: var(--gr-d); text-transform: uppercase; letter-spacing: .4px; }
 .ruhe-text { font-size: 18px; margin-top: 2px; color: var(--primary-text-color); }
 .leer { padding: 16px; }
+.held { display: flex; align-items: center; gap: 20px; margin: 14px 18px 2px; padding: 16px 20px; border-radius: 22px; background: linear-gradient(135deg, #e07b00 0%, #c45f00 100%); color: #fff; box-shadow: 0 10px 28px rgba(196,95,0,.35); }
+.held svg { flex: none; width: 112px; height: 112px; transform: rotate(-90deg); }
+.hring-bg { fill: none; stroke: rgba(255,255,255,.22); stroke-width: 10; }
+.hring-fg { fill: none; stroke: #fff; stroke-width: 10; stroke-linecap: round; stroke-dasharray: 339.3; transition: stroke-dashoffset 1s linear; }
+.held-text { min-width: 0; }
+.held-marke { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .6px; opacity: .95; }
+.held-marke ha-icon { --mdc-icon-size: 18px; animation: sand 2s ease-in-out infinite; }
+@keyframes sand { 50% { transform: rotate(180deg); } }
+.held .zeit { font-size: 56px; font-weight: 900; color: #fff; line-height: 1; margin: 4px 0; letter-spacing: -1px; }
+.held-name { font-size: 16px; font-weight: 700; }
+.t-ende { font-size: 13px; opacity: .9; margin-top: 2px; }
+.held.fertig { background: linear-gradient(135deg, #d93025 0%, #a50e0e 100%); animation: puls 1s infinite; box-shadow: 0 10px 28px rgba(217,48,37,.45); }
+.held.fertig .zeit { color: #fff; }
+@keyframes puls { 50% { transform: scale(1.02); filter: brightness(1.15); } }
+.held.pause { background: #8a8a8a; box-shadow: none; }
+@media (max-width: 480px) { .held { gap: 14px; padding: 12px 14px; } .held svg { width: 84px; height: 84px; } .held .zeit { font-size: 42px; } }
 `;
 customElements.define("essensplaner-koch-card", EssensplanerKochCard);
 window.customCards = window.customCards || [];

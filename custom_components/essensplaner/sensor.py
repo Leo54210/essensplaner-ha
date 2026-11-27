@@ -52,6 +52,8 @@ class KochSchritt(EssensplanerEntitaet, SensorEntity):
             "timer": timer,
             "naechster_timer_ende": min((t["ende"] for t in timer if t.get("ende")), default=None),
             "wer": k.get("wer"),
+            "gestartet": k.get("gestartet"),
+            "rezept_zeit_min": k.get("zeitMin"),
             "bild": k.get("bild"),
             "rezept_link": f"https://essensplaner-9d16e.web.app/#/rezept/{k.get('rezeptId')}" if k.get("rezeptId") else None,
             "zuletzt": k.get("zuletzt"),
