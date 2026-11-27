@@ -96,8 +96,8 @@ class EssensplanerKochCard extends HTMLElement {
       <div class="kopf">
         <div class="foto" ${bild}>${a.bild ? "" : `<ha-icon icon="mdi:silverware-fork-knife"></ha-icon>`}</div>
         <div class="kopf-inhalt">
-          <div class="marke"><ha-icon icon="mdi:chef-hat"></ha-icon> Es wird gekocht${a.wer ? ` · ${this._e(a.wer)}` : ""}</div>
           <div class="titel">${this._e(a.rezept)}</div>
+          <div class="marke"><ha-icon icon="mdi:chef-hat"></ha-icon> Es wird gekocht${a.wer ? ` · ${this._e(a.wer)}` : ""}</div>
           <div class="meta">${a.portionen ? `<span><ha-icon icon="mdi:account-group"></ha-icon>${a.portionen} Portionen</span>` : ""}<span><ha-icon icon="mdi:format-list-numbered"></ha-icon>${n} Schritte</span></div>
           <div class="zeiten">
             <div><small>Start</small><b id="z-start">–</b></div>
@@ -221,6 +221,11 @@ ha-card { overflow: hidden; }
 .ruhe-titel { font-size: 13px; font-weight: 700; color: var(--gr-d); text-transform: uppercase; letter-spacing: .4px; }
 .ruhe-text { font-size: 18px; margin-top: 2px; color: var(--primary-text-color); }
 .leer { padding: 16px; }
+.zeiten { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.zeiten .rest { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; padding: 10px 14px; }
+.zeiten .rest b { font-size: 30px; }
+.kopf-inhalt { gap: 8px; }
+@media (max-width: 700px) { .zeiten .rest b { font-size: 22px; } }
 .weitere { margin: 8px 18px 0; border-radius: 14px; background: var(--secondary-background-color, #f6f4ef); overflow: hidden; }
 .weitere summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 11px 14px; font-size: 14px; font-weight: 700; color: var(--gr-d); }
 .weitere summary::-webkit-details-marker { display: none; }
