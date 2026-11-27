@@ -28,7 +28,11 @@ class EssensplanerKochCard extends HTMLElement {
   _fmt(sek) { const m = Math.floor(sek / 60), s = sek % 60; return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`; }
   // Prognose: Start + Gesamtzeit laut Rezept; ein laufender Timer, der später endet, schiebt das Ende nach hinten.
   _prognose() {
-    const z = this._zeit; if (!z || !z.start) return null;
+    const z = this._zeit; if (!z) return null;
+    // Läuft im letzten Schritt ein Timer (meist Backen/Garen), bestimmt er das Ende – egal was das Rezept sagt
+    const letzte = (this._timer || []).filter((t) => t.ende && !t.pausiert && t.name === `Schritt ${z.n}`);
+    if (letzte.length) return Math.max(...letzte.map((t) => Date.parse(t.ende)));
+    if (!z.start) return null;
     let ende = z.min ? z.start + z.min * 60000 : null;
     for (const t of this._timer || []) if (t.ende && !t.pausiert) ende = Math.max(ende || 0, Date.parse(t.ende));
     return ende;
@@ -37,8 +41,8 @@ class EssensplanerKochCard extends HTMLElement {
   _uhren() {
     const w = this.shadowRoot?.getElementById("w"); if (!w || !this._timer) return;
     const st = w.querySelector("#z-start"), en = w.querySelector("#z-ende"), re = w.querySelector("#z-rest");
-    if (st && this._zeit?.start) {
-      st.textContent = this._uhrzeit(this._zeit.start);
+    if (st && this._zeit) {
+      st.textContent = this._zeit.start ? this._uhrzeit(this._zeit.start) : "–";
       const ende = this._prognose();
       if (ende) {
         en.textContent = this._uhrzeit(ende);
