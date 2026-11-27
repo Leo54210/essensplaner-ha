@@ -267,7 +267,10 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             rid = neue_id()
             bild_url = rezept.pop("_bild", None)
             rezept |= {"id": rid, "bild": None, "bildPfad": None, "erstelltVon": a.get("von"), "erstelltAm": datetime.now(timezone.utc)}
-            if bild_url and (b := await bild_laden(session, bild_url)):
+            b = await bild_laden(session, bild_url, rezept.get("url")) if bild_url else None
+            if bild_url and not b:
+                rezept["bild"] = bild_url  # Foto direkt von der Seite anzeigen, wenn das Kopieren nicht klappt
+            if bild_url and b:
                 endung = "png" if "png" in b[1] else "webp" if "webp" in b[1] else "jpg"
                 pfad = f"rezepte/{rid}/titel-import.{endung}"
                 try:

@@ -18,6 +18,8 @@ _LOGGER = logging.getLogger(__name__)
 UA = ("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/126.0 Mobile Safari/537.36")
 _LDJSON = re.compile(r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>', re.S | re.I)
+_OGBILD = re.compile(r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\'][^>]+content=["\']([^"\']+)', re.I)
+_OGBILD2 = re.compile(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\']', re.I)
 _DAUER = re.compile(r"P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?", re.I)
 _MIN = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:Min\b|Min\.|Minuten)", re.I)
 _STD = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:Std\b|Std\.|Stunden?)", re.I)
@@ -177,20 +179,30 @@ async def rezept_laden(session: aiohttp.ClientSession, url: str) -> dict:
             continue
         if (r := _rezept_finden(daten)) is not None:
             rezept = rezept_aus_ldjson(r, url)
+            if not rezept["_bild"]:  # Hauptfoto notfalls aus den Vorschau-Angaben der Seite
+                m = _OGBILD.search(seite) or _OGBILD2.search(seite)
+                rezept["_bild"] = html.unescape(m.group(1)) if m else None
+            _LOGGER.info("Rezeptfoto gefunden: %s", rezept["_bild"])
             if not rezept["zutaten"] and not rezept["schritte"]:
                 raise ImportFehler("Auf der Seite wurden keine Zutaten oder Schritte gefunden.")
             return rezept
     raise ImportFehler("Auf dieser Seite wurde kein Rezept gefunden.")
 
 
-async def bild_laden(session: aiohttp.ClientSession, url: str) -> tuple[bytes, str] | None:
+async def bild_laden(session: aiohttp.ClientSession, url: str, seite: str | None = None) -> tuple[bytes, str] | None:
+    kopf = {"User-Agent": UA, "Accept": "image/avif,image/webp,image/jpeg,image/*;q=0.8"}
+    if seite:
+        kopf["Referer"] = seite
     try:
-        async with session.get(url, headers={"User-Agent": UA}, timeout=aiohttp.ClientTimeout(total=25)) as a:
-            typ = a.headers.get("Content-Type", "image/jpeg").split(";")[0]
+        async with session.get(url, headers=kopf, timeout=aiohttp.ClientTimeout(total=25)) as a:
+            typ = a.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
+            if typ in ("application/octet-stream", "binary/octet-stream"):
+                typ = "image/jpeg"
             if a.status >= 400 or not typ.startswith("image/"):
+                _LOGGER.warning("Rezeptfoto nicht ladbar (%s, %s): %s", a.status, typ, url)
                 return None
             daten = await a.content.read(5 * 1024 * 1024 + 1)
             return (daten, typ) if 0 < len(daten) <= 5 * 1024 * 1024 else None
     except Exception as err:  # noqa: BLE001
-        _LOGGER.debug("Bild %s nicht geladen: %s", url, err)
+        _LOGGER.warning("Rezeptfoto %s nicht geladen: %s", url, err)
         return None
