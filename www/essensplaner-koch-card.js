@@ -60,8 +60,26 @@ class EssensplanerKochCard extends HTMLElement {
       const ende = el.querySelector(".t-ende"); if (ende && t.ende) ende.textContent = `fertig um ${this._uhrzeit(Date.parse(t.ende))}`;
     });
   }
+  // Fortschritt-Varianten: standard | ring | leiste | blase  (Kartenoption fortschritt:)
+  _fortHtml(v, pct, punkte, nr, n) {
+    if (v === "ring" || v === "leiste") return "";
+    if (v === "blase") return `<div class="blase-wrap"><div class="blase" style="left:${Math.min(94, Math.max(6, pct))}%">${nr} / ${n}</div><div class="blase-bar"><b style="width:${pct}%"></b></div></div>`;
+    return `<div class="fort"><div class="balken"><b style="width:${pct}%"></b></div><div class="punkte">${punkte}</div></div>`;
+  }
+  _nrHtml(v, nr, n) {
+    if (v === "ring") {
+      const u = 2 * Math.PI * 34, off = u * (1 - (n ? nr / n : 0));
+      return `<div class="ringnr"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="34" class="rn-bg"/><circle cx="40" cy="40" r="34" class="rn-fg" style="stroke-dasharray:${u};stroke-dashoffset:${off}"/></svg><div class="rn-txt"><span>${nr}</span><small>von ${n}</small></div></div>`;
+    }
+    if (v === "leiste") {
+      const max = Math.min(n, 14);
+      return `<div class="vleiste">${Array.from({ length: max }, (_, i) => `${i ? `<span class="vl-strich ${i < nr ? "ok" : ""}"></span>` : ""}<span class="vl-punkt ${i + 1 < nr ? "ok" : i + 1 === nr ? "jetzt" : ""}"></span>`).join("")}</div>`;
+    }
+    return `<div class="nr"><span>${nr}</span><small>von ${n}</small></div>`;
+  }
   _render() {
     const w = this.shadowRoot.getElementById("w");
+    const v = this._c.fortschritt || "standard";
     const s = this._h.states[this._c.entity];
     if (!s) { w.innerHTML = `<div class="leer">Sensor <b>${this._e(this._c.entity)}</b> nicht gefunden.</div>`; return; }
     const a = s.attributes, nr = Number(s.state) || 0;
@@ -88,7 +106,7 @@ class EssensplanerKochCard extends HTMLElement {
           </div>
         </div>
       </div>
-      <div class="fort"><div class="balken"><b style="width:${pct}%"></b></div><div class="punkte">${punkte}</div></div>
+      ${this._fortHtml(v, pct, punkte, nr, n)}
       ${held >= 0 ? (() => { const t = this._timer[held]; return `
       <div class="held ${t.pausiert ? "pause" : ""}" data-timer="${held}">
         <svg viewBox="0 0 120 120"><circle class="hring-bg" cx="60" cy="60" r="54"/><circle class="ring-fg hring-fg" data-u="339.3" cx="60" cy="60" r="54"/></svg>
@@ -100,8 +118,8 @@ class EssensplanerKochCard extends HTMLElement {
         </div>
       </div>`; })() : ""}
       <div class="schritt">
-        <div class="nr"><span>${nr}</span><small>von ${n}</small></div>
-        <div class="text">
+        ${this._nrHtml(v, nr, n)}
+        <div class="text">${v === "leiste" ? `<div class="vl-lab">Schritt ${nr} von ${n}</div>` : ""}
           ${a.abschnitt ? `<div class="abschnitt">${this._e(a.abschnitt)}</div>` : ""}
           <div class="haupt">${this._e(a.text)}</div>
           <div class="chips">
@@ -196,6 +214,25 @@ ha-card { overflow: hidden; }
 .ruhe-titel { font-size: 13px; font-weight: 700; color: var(--gr-d); text-transform: uppercase; letter-spacing: .4px; }
 .ruhe-text { font-size: 18px; margin-top: 2px; color: var(--primary-text-color); }
 .leer { padding: 16px; }
+.ringnr { position: relative; flex: none; width: 84px; height: 84px; }
+.ringnr svg { width: 84px; height: 84px; transform: rotate(-90deg); }
+.rn-bg { fill: none; stroke: var(--gr-h); stroke-width: 8; }
+.rn-fg { fill: none; stroke: var(--gr); stroke-width: 8; stroke-linecap: round; transition: stroke-dashoffset .5s; }
+.rn-txt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--gr); }
+.rn-txt span { font-size: 30px; font-weight: 800; line-height: 1; }
+.rn-txt small { font-size: 11px; color: var(--secondary-text-color); margin-top: 2px; }
+.vleiste { flex: none; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 6px 0; }
+.vl-punkt { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--divider-color, #cfcac0); box-sizing: border-box; }
+.vl-punkt.ok { background: var(--gr-m); border-color: var(--gr-m); }
+.vl-punkt.jetzt { width: 20px; height: 20px; background: var(--gr); border-color: var(--gr); box-shadow: 0 0 0 5px var(--gr-h); }
+.vl-strich { width: 2px; height: 12px; background: var(--divider-color, #cfcac0); }
+.vl-strich.ok { background: var(--gr-m); }
+.vl-lab { font-size: 12px; font-weight: 800; color: var(--gr-d); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 4px; }
+.blase-wrap { position: relative; margin: 14px 18px 0; padding-top: 30px; }
+.blase { position: absolute; top: 0; transform: translateX(-50%); background: var(--gr); color: #fff; font-size: 13px; font-weight: 800; padding: 3px 10px; border-radius: 9px; white-space: nowrap; transition: left .5s; }
+.blase::after { content: ""; position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); border: 6px solid transparent; border-bottom: 0; border-top-color: var(--gr); }
+.blase-bar { height: 12px; border-radius: 6px; background: var(--gr-h); overflow: hidden; }
+.blase-bar b { display: block; height: 100%; background: var(--gr); border-radius: 6px; transition: width .5s; }
 .held { display: flex; align-items: center; gap: 20px; margin: 14px 18px 2px; padding: 16px 20px; border-radius: 22px; background: linear-gradient(135deg, #e07b00 0%, #c45f00 100%); color: #fff; box-shadow: 0 10px 28px rgba(196,95,0,.35); }
 .held svg { flex: none; width: 112px; height: 112px; transform: rotate(-90deg); }
 .hring-bg { fill: none; stroke: rgba(255,255,255,.22); stroke-width: 10; }
