@@ -15,6 +15,8 @@ _ALIAS = {"liter": "l", "gramm": "g", "kilo": "kg", "kilogramm": "kg", "stück":
 _EINH = sorted(list(_ALIAS) + [e for e in EINHEITEN if e], key=len, reverse=True)
 _RE = re.compile(r"^\s*([\d.,/½¼¾⅓⅔ ]+)?\s*(" + "|".join(re.escape(e).replace(r"\.", r"\.?") for e in _EINH)
                  + r")?(?:en|n|e|s)?\.?\s+(.+)$", re.IGNORECASE)
+_RE2 = re.compile(r"^(.+?)\s+([\d.,/½¼¾⅓⅔]+)\s*(" + "|".join(re.escape(e).replace(r"\.", r"\.?") for e in _EINH)
+                  + r")?(?:en|n|e|s)?\.?$", re.IGNORECASE)
 _BRUECHE = [(0.25, "¼"), (0.5, "½"), (0.75, "¾"), (1 / 3, "⅓"), (2 / 3, "⅔")]
 
 
@@ -64,6 +66,11 @@ def zeile_lesen(text: str) -> dict:
             k = m.group(2).lower().replace(".", "")
             einheit = _ALIAS.get(k) or next((e for e in EINHEITEN if e.lower().replace(".", "") == k), m.group(2))
         name = m.group(3).strip()
+    elif h := _RE2.match(text):  # Menge hinten: "Butter 500g"
+        name, menge = h.group(1).strip(), zahl_lesen(h.group(2))
+        if h.group(3):
+            k = h.group(3).lower().replace(".", "")
+            einheit = _ALIAS.get(k) or next((e for e in EINHEITEN if e.lower().replace(".", "") == k), h.group(3))
     if not einheit and menge is not None:
         einheit = "Stk."
     return {"menge": menge, "einheit": einheit, "name": name, "bereich": bereich_raten(name)}
