@@ -48,9 +48,9 @@ class EssensplanerKochCard extends HTMLElement {
         en.textContent = this._uhrzeit(ende);
         const r = Math.max(0, Math.round((ende - Date.now()) / 1000));
         re.textContent = r > 0 ? this._fmt(r) : "gleich fertig";
-        // Balken: Restlaufzeit / Gesamtlaufzeit – der grüne Teil wird mit der Zeit kürzer
+        // Balken: startet leer (weiß) und füllt sich von links nach rechts grün = verstrichene / gesamte Laufzeit
         const start = this._zeit.start, gesamt = start ? ende - start : 0;
-        const anteil = gesamt > 0 ? Math.min(1, Math.max(0, (ende - Date.now()) / gesamt)) : 0;
+        const anteil = gesamt > 0 ? Math.min(1, Math.max(0, 1 - (ende - Date.now()) / gesamt)) : 0;
         re.parentElement.style.setProperty("--fill", `${(anteil * 100).toFixed(2)}%`);
       } else { en.textContent = "–"; re.textContent = "–"; }
     }
@@ -228,8 +228,8 @@ ha-card { overflow: hidden; }
 .zeiten { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .zeiten .rest { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; padding: 10px 14px; }
 .zeiten .rest b { font-size: 30px; }
-.zeiten .rest { background: linear-gradient(90deg, var(--gr) var(--fill, 0%), #8fb36a var(--fill, 0%)); }
-.zeiten .rest small, .zeiten .rest b { color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.zeiten .rest { background: linear-gradient(90deg, #97c459 var(--fill, 0%), #fff var(--fill, 0%)); border: 2px solid var(--gr); box-sizing: border-box; }
+.zeiten .rest small, .zeiten .rest b { color: #173404; text-shadow: 0 0 6px #fff, 0 0 3px #fff; }
 .kopf-inhalt { gap: 8px; }
 @media (max-width: 700px) { .zeiten .rest b { font-size: 22px; } }
 .weitere { margin: 8px 18px 0; border-radius: 14px; background: var(--secondary-background-color, #f6f4ef); overflow: hidden; }
