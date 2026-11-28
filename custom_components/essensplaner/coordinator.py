@@ -254,18 +254,36 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return soll
 
     # ------------------------------------------------------------ laufende Kochsitzung
+    KEIN_FORTSCHRITT = timedelta(hours=2)
+
+    def _letzte_aktivitaet(self) -> datetime | None:
+        """Letzter Schrittwechsel – ein noch laufender Timer zählt bis zu seinem Ende ebenfalls als Fortschritt."""
+        k = self.kochen or {}
+        zeiten = []
+        for wert in [k.get("zuletzt")] + [t.get("ende") for t in (k.get("timer") or []) if not t.get("fertig")]:
+            try:
+                zeiten.append(datetime.fromisoformat(str(wert).replace("Z", "+00:00")))
+            except (TypeError, ValueError):
+                pass
+        return max(zeiten) if zeiten else None
+
     def kocht(self) -> bool:
         k = self.kochen or {}
         if not k.get("aktiv"):
             return False
-        try:  # eine vergessene Sitzung zählt nach 3 Stunden ohne Bewegung nicht mehr
-            zuletzt = datetime.fromisoformat(str(k.get("zuletzt")).replace("Z", "+00:00"))
-            return datetime.now(timezone.utc) - zuletzt < timedelta(hours=3)
-        except ValueError:
-            return True
+        letzte = self._letzte_aktivitaet()
+        return letzte is None or datetime.now(timezone.utc) - letzte < self.KEIN_FORTSCHRITT
 
     async def _kochen_lesen(self) -> None:
         self.kochen = await self.fb.lesen("kochen/aktiv") or {}
+        # 2 Stunden ohne Fortschritt: Kochvorgang automatisch beenden (auch für die App)
+        if self.kochen.get("aktiv") and not self.kocht():
+            try:
+                await self.fb.schreiben("kochen", aendern=[{"id": "aktiv", "aktiv": False, "beendet": "automatisch"}], zaehler=False)
+                self.kochen["aktiv"] = False
+                _LOGGER.info("Kochvorgang „%s“ nach 2 Stunden ohne Fortschritt automatisch beendet", self.kochen.get("titel"))
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Kochvorgang nicht beendet: %s", err)
         # während gekocht wird alle 2 Sekunden nachsehen, sonst alle 10
         self.update_interval = timedelta(seconds=2) if self.kocht() else INTERVALL
 
