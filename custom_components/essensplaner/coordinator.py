@@ -38,7 +38,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._rezepte_import_laeuft = False
         self.letzter_import: dict[str, Any] = {}
         self._auftraege_laufen: set[str] = set()
-        self.kochen: dict[str, Any] = {}
+        self.kochstaende: dict[str, dict[str, Any]] = {"aktiv": {}, "aktiv2": {}}
         self._ck_zeit = datetime.min.replace(tzinfo=timezone.utc)
         self._plan_zeit = datetime.min.replace(tzinfo=timezone.utc)
 
@@ -255,10 +255,15 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ------------------------------------------------------------ laufende Kochsitzung
     KEIN_FORTSCHRITT = timedelta(hours=2)
+    SLOTS = ("aktiv", "aktiv2")
 
-    def _letzte_aktivitaet(self) -> datetime | None:
+    @property
+    def kochen(self) -> dict[str, Any]:
+        return self.kochstaende.get("aktiv", {})
+
+    def _letzte_aktivitaet(self, slot: str = "aktiv") -> datetime | None:
         """Letzter Schrittwechsel – ein noch laufender Timer zählt bis zu seinem Ende ebenfalls als Fortschritt."""
-        k = self.kochen or {}
+        k = self.kochstaende.get(slot) or {}
         zeiten = []
         for wert in [k.get("zuletzt")] + [t.get("ende") for t in (k.get("timer") or []) if not t.get("fertig")]:
             try:
@@ -267,25 +272,27 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 pass
         return max(zeiten) if zeiten else None
 
-    def kocht(self) -> bool:
-        k = self.kochen or {}
+    def kocht(self, slot: str = "aktiv") -> bool:
+        k = self.kochstaende.get(slot) or {}
         if not k.get("aktiv"):
             return False
-        letzte = self._letzte_aktivitaet()
+        letzte = self._letzte_aktivitaet(slot)
         return letzte is None or datetime.now(timezone.utc) - letzte < self.KEIN_FORTSCHRITT
 
     async def _kochen_lesen(self) -> None:
-        self.kochen = await self.fb.lesen("kochen/aktiv") or {}
-        # 2 Stunden ohne Fortschritt: Kochvorgang automatisch beenden (auch für die App)
-        if self.kochen.get("aktiv") and not self.kocht():
-            try:
-                await self.fb.schreiben("kochen", aendern=[{"id": "aktiv", "aktiv": False, "beendet": "automatisch"}], zaehler=False)
-                self.kochen["aktiv"] = False
-                _LOGGER.info("Kochvorgang „%s“ nach 2 Stunden ohne Fortschritt automatisch beendet", self.kochen.get("titel"))
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.debug("Kochvorgang nicht beendet: %s", err)
+        for slot in self.SLOTS:
+            k = await self.fb.lesen(f"kochen/{slot}") or {}
+            self.kochstaende[slot] = k
+            # 2 Stunden ohne Fortschritt: Kochvorgang automatisch beenden (auch für die App)
+            if k.get("aktiv") and not self.kocht(slot):
+                try:
+                    await self.fb.schreiben("kochen", aendern=[{"id": slot, "aktiv": False, "beendet": "automatisch"}], zaehler=False)
+                    k["aktiv"] = False
+                    _LOGGER.info("Kochvorgang „%s“ nach 2 Stunden ohne Fortschritt automatisch beendet", k.get("titel"))
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("Kochvorgang nicht beendet: %s", err)
         # während gekocht wird alle 2 Sekunden nachsehen, sonst alle 10
-        self.update_interval = timedelta(seconds=2) if self.kocht() else INTERVALL
+        self.update_interval = timedelta(seconds=2) if any(self.kocht(x) for x in self.SLOTS) else INTERVALL
 
     # ------------------------------------------------------------ Aufträge aus der App (Rezept-Import per Link)
     async def _auftraege_pruefen(self) -> None:

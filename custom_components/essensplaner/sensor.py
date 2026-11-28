@@ -11,7 +11,7 @@ from .entity import EssensplanerEntitaet
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
-    async_add_entities([KochSchritt(entry.runtime_data)])
+    async_add_entities([KochSchritt(entry.runtime_data, "aktiv"), KochSchritt(entry.runtime_data, "aktiv2")])
 
 
 BEKANNT = {"id", "aktiv", "rezeptId", "titel", "bild", "schritt", "anzahl", "portionen", "text", "naechster", "abschnitt",
@@ -24,18 +24,19 @@ class KochSchritt(EssensplanerEntitaet, SensorEntity):
     _attr_icon = "mdi:chef-hat"
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def __init__(self, koordinator) -> None:
-        super().__init__(koordinator, "kochschritt")
+    def __init__(self, koordinator, slot: str = "aktiv") -> None:
+        super().__init__(koordinator, "kochschritt" if slot == "aktiv" else "kochschritt_2")
+        self._slot = slot
 
     @property
     def native_value(self) -> int:
-        k = self.coordinator.kochen
-        return int(k.get("schritt") or 0) if self.coordinator.kocht() else 0
+        k = self.coordinator.kochstaende.get(self._slot) or {}
+        return int(k.get("schritt") or 0) if self.coordinator.kocht(self._slot) else 0
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        k = self.coordinator.kochen or {}
-        aktiv = self.coordinator.kocht()
+        k = self.coordinator.kochstaende.get(self._slot) or {}
+        aktiv = self.coordinator.kocht(self._slot)
         if not aktiv:
             return {"status": "kocht nicht", "zuletzt_rezept": k.get("titel"), "zuletzt": k.get("zuletzt"),
                     "automatisch_beendet": k.get("beendet") == "automatisch"}

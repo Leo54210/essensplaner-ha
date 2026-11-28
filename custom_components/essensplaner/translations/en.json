@@ -57,6 +57,9 @@
     "sensor": {
       "kochschritt": {
         "name": "Cooking step"
+      },
+      "kochschritt_2": {
+        "name": "Cooking step 2"
       }
     }
   }
