@@ -48,9 +48,9 @@ class EssensplanerKochCard extends HTMLElement {
         en.textContent = this._uhrzeit(ende);
         const r = Math.max(0, Math.round((ende - Date.now()) / 1000));
         re.textContent = r > 0 ? this._fmt(r) : "gleich fertig";
-        // Balken: (Gesamtlaufzeit − Restlaufzeit) / Gesamtlaufzeit, grün gefüllt
+        // Balken: Restlaufzeit / Gesamtlaufzeit – der grüne Teil wird mit der Zeit kürzer
         const start = this._zeit.start, gesamt = start ? ende - start : 0;
-        const anteil = gesamt > 0 ? Math.min(1, Math.max(0, (Date.now() - start) / gesamt)) : 0;
+        const anteil = gesamt > 0 ? Math.min(1, Math.max(0, (ende - Date.now()) / gesamt)) : 0;
         re.parentElement.style.setProperty("--fill", `${(anteil * 100).toFixed(2)}%`);
       } else { en.textContent = "–"; re.textContent = "–"; }
     }
