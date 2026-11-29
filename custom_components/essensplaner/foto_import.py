@@ -10,7 +10,7 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from .lebensmittel import EINHEITEN, bereich_raten, vorrat_raten, zeile_lesen
+from .lebensmittel import EINHEITEN, bereich_raten, namens_schluessel, vorrat_raten, zeile_lesen
 from .web_import import ImportFehler
 
 _LOGGER = logging.getLogger(__name__)
@@ -33,6 +33,11 @@ Regeln:
 - "einheit" ist genau eine dieser Angaben: EINHEITEN. Ohne Einheit (z. B. "2 Eier") eine leere Zeichenkette.
 - "name" ohne Menge und Einheit, z. B. "Zwiebeln, gewürfelt".
 - Jeder Arbeitsschritt ein eigener Eintrag in sinnvoller Länge; Wartezeiten/Garzeiten als "timerMin" (Minuten), sonst null.
+- Zutaten in den Schritten als Platzhalter schreiben, damit sich die Mengen beim Ändern der Portionen mitrechnen:
+  - Wird eine Zutat komplett verwendet, schreibe ihren Namen GENAU wie in "zutaten" in geschweiften Klammern – OHNE Menge davor.
+    Beispiel: Zutat {"menge": 250, "einheit": "g", "name": "Mehl"} → Schritt: "{Mehl} und {Zucker} verrühren." (die App zeigt daraus "250 g Mehl").
+  - Wird nur ein Teil verwendet, die Teilmenge in Klammern und den Namen dahinter: "{100 ml} Milch unterrühren, den Rest später zugeben."
+  - Zutaten ohne Menge (Salz, Pfeffer) und Wörter wie "den Teig" ohne Klammern.
 - "portionen" und "zeitMin" (Gesamtzeit in Minuten) als Zahl oder null, wenn nicht erkennbar – nicht raten.
 - Höchstens 5 kurze Tags.
 - "gericht_foto": true, wenn eines der Fotos das fertige Gericht appetitlich zeigt.
@@ -101,6 +106,15 @@ def _rezept_aufbereiten(d: dict) -> dict:
         if text:
             t = None if isinstance(s, str) else _zahl(s.get("timerMin"))
             schritte.append({"text": text, "timerMin": t if t and t > 0 else None})
+    # Platzhalter prüfen: {Zutat} muss eine Zutat sein, {150 g} eine Menge – sonst Klammern entfernen
+    namen = {z["name"].strip().lower() for z in zutaten} | {namens_schluessel(z["name"]) for z in zutaten}
+    def pruefen(m: re.Match) -> str:
+        inhalt = m.group(1).strip()
+        if inhalt.lower() in namen or namens_schluessel(inhalt) in namen or re.match(r"^[\d½¼¾⅓⅔]", inhalt):
+            return "{" + inhalt + "}"
+        return inhalt
+    for s in schritte:
+        s["text"] = re.sub(r"\{([^{}\n]{1,60})\}", pruefen, s["text"])
     if not zutaten and not schritte:
         raise ImportFehler("Auf den Fotos wurde kein Rezept erkannt.")
     portionen = _zahl(d.get("portionen"))
