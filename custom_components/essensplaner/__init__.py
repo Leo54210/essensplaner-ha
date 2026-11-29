@@ -26,6 +26,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EssensplanerEintrag) -> 
     entry.runtime_data = koordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATTFORMEN)
     entry.async_on_unload(entry.add_update_listener(_optionen_geaendert))
+    entry.async_create_background_task(hass, koordinator.fotos_nacharbeiten(), "essensplaner_fotos_nacharbeiten")
     return True
 
 

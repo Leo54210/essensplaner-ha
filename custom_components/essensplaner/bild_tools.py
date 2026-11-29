@@ -1,0 +1,46 @@
+"""Rezeptfotos aufbereiten: einfarbige Ränder (z. B. weiße Balken in Chefkoch-Fotos) abschneiden."""
+from __future__ import annotations
+
+import io
+import logging
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def rand_entfernen(daten: bytes, typ: str) -> tuple[bytes, str]:
+    """Gibt das Bild ohne einfarbigen Rand zurück – oder unverändert, wenn es keinen gibt."""
+    try:
+        from PIL import Image, ImageChops
+    except ImportError:
+        return daten, typ
+    try:
+        bild = Image.open(io.BytesIO(daten))
+        bild.load()
+        rgb = bild.convert("RGB")
+        b, h = rgb.size
+        if b < 50 or h < 50:
+            return daten, typ
+        ecken = [rgb.getpixel(p) for p in ((0, 0), (b - 1, 0), (0, h - 1), (b - 1, h - 1))]
+        # häufigste Eckfarbe als Randfarbe (mindestens zwei Ecken müssen passen)
+        def nah(a, c):
+            return sum(abs(x - y) for x, y in zip(a, c)) < 40
+        rand = max(ecken, key=lambda c: sum(nah(c, d) for d in ecken))
+        if sum(nah(rand, d) for d in ecken) < 2:
+            return daten, typ
+        diff = ImageChops.difference(rgb, Image.new("RGB", rgb.size, rand)).convert("L").point(lambda p: 255 if p > 28 else 0)
+        box = diff.getbbox()
+        if not box:
+            return daten, typ
+        l, o, r, u = box
+        # nur zuschneiden, wenn wirklich ein Rand da ist (> 2 %) und genug Bild übrig bleibt (> 40 %)
+        if max(l, b - r) < b * 0.02 and max(o, h - u) < h * 0.02:
+            return daten, typ
+        if (r - l) * (u - o) < b * h * 0.4:
+            return daten, typ
+        aus = io.BytesIO()
+        rgb.crop((l, o, r, u)).save(aus, "JPEG", quality=90, optimize=True)
+        _LOGGER.info("Rezeptfoto: Rand entfernt (%dx%d → %dx%d)", b, h, r - l, u - o)
+        return aus.getvalue(), "image/jpeg"
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Rand nicht entfernt: %s", err)
+        return daten, typ

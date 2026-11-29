@@ -17,6 +17,7 @@ from .cookidoo_import import aufraeumen, gespeicherte_rezepte, rezept_aus_eigene
 from .const import (CONF_COOKIDOO_ABONNIERT, CONF_COOKIDOO_AUFRAEUMEN, CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_REZEPTE, COOKIDOO_REZEPTE_ALLE, CONF_COOKIDOO_TODO, CONF_REFRESH, COOKIDOO_JEDE_N,
                     COOKIDOO_PLAN_JEDE_N, DOMAIN, INTERVALL, QUELLE_COOKIDOO)
 from .firebase import AnmeldeFehler, Firebase, FirebaseFehler, neue_id
+from .bild_tools import rand_entfernen
 from .foto_import import rezept_aus_fotos
 from .web_import import ImportFehler, bild_laden, rezept_laden
 from .lebensmittel import basis_menge, bereich_raten, namens_schluessel, zeile_lesen
@@ -344,6 +345,8 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             bild_url = rezept.pop("_bild", None)
             rezept |= {"id": rid, "bild": None, "bildPfad": None, "erstelltVon": a.get("von"), "erstelltAm": datetime.now(timezone.utc)}
             b = await bild_laden(session, bild_url, rezept.get("url")) if bild_url else None
+            if b:
+                b = await self.hass.async_add_executor_job(rand_entfernen, b[0], b[1])
             if bild_url and not b:
                 rezept["bild"] = bild_url  # Foto direkt von der Seite anzeigen, wenn das Kopieren nicht klappt
             if bild_url and b:
@@ -434,6 +437,34 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             doc_id = "cookidoo-" + tag + "-" + hashlib.sha1(titel.encode()).hexdigest()[:8]
             soll[doc_id] = {"id": doc_id, "datum": tag, "titel": titel, "quelle": "cookidoo", "zeitMin": minuten}
         return await self._plan_abgleichen(soll, von, bis)
+
+    # ------------------------------------------------------------ bestehende Import-Fotos einmalig von Rändern befreien
+    async def fotos_nacharbeiten(self) -> None:
+        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_rand")
+        if await store.async_load():
+            return
+        try:
+            alle = await self.fb.felder("rezepte", ["bildPfad"])
+            anzahl = 0
+            for rid, d in alle.items():
+                pfad = d.get("bildPfad") or ""
+                if "/titel-import." not in pfad:
+                    continue
+                try:
+                    daten, typ = await self.fb.herunterladen(pfad)
+                    neu, neu_typ = await self.hass.async_add_executor_job(rand_entfernen, daten, typ)
+                    if neu is daten:
+                        continue
+                    neuer_pfad = f"rezepte/{rid}/titel-import-r.jpg"
+                    url = await self.fb.hochladen(neuer_pfad, neu, neu_typ)
+                    await self.fb.schreiben("rezepte", aendern=[{"id": rid, "bild": url, "bildPfad": neuer_pfad}], zaehler=False)
+                    anzahl += 1
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("Foto von %s nicht nachbearbeitet: %s", rid, err)
+            _LOGGER.info("Rezeptfotos nachbearbeitet: %d mit Rand korrigiert", anzahl)
+            await store.async_save({"fertig": True})
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Nacharbeit der Rezeptfotos fehlgeschlagen: %s", err)
 
     # ------------------------------------------------------------ App-Wochenplan -> Cookidoo-Wochenplan
     def _app_cookidoo_planung(self) -> dict[str, tuple[date, str, bool]]:
