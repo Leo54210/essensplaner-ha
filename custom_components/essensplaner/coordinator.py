@@ -42,6 +42,11 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.kochstaende: dict[str, dict[str, Any]] = {"aktiv": {}, "aktiv2": {}}
         self._ck_zeit = datetime.min.replace(tzinfo=timezone.utc)
         self._plan_zeit = datetime.min.replace(tzinfo=timezone.utc)
+        # Cookidoo-Rezepte aus dem App-Wochenplan, die wir in den Cookidoo-Wochenplan geschrieben haben ("datum|rezeptId")
+        self._push_store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.cookidoo_plan_push")
+        self._gepusht: set[str] | None = None
+        self._push_pause: dict[str, datetime] = {}
+        self._ck_vorhanden: set[tuple[str, str]] | None = None  # (Tag, Cookidoo-ID) laut letztem Einlesen des Cookidoo-Plans
 
     # ------------------------------------------------------------ Hilfen
     def _option(self, key: str) -> str | None:
@@ -73,6 +78,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._ck_zeit = jetzt
                 if await self._cookidoo_einkauf():
                     await self._neu_laden("einkauf", erzwingen=True)
+            await self._plan_nach_cookidoo()
             if self._option(CONF_COOKIDOO_KALENDER) and jetzt - self._plan_zeit >= timedelta(minutes=5):
                 self._plan_zeit = jetzt
                 if await self._cookidoo_plan():
@@ -237,6 +243,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Cookidoo-Wochenplan über die API nicht lesbar: %s", err)
             return None
+        self._ck_vorhanden = {(d["datum"], str(d.get("cookidooId"))) for d in soll.values() if d.get("cookidooId")}
         # Rezepte des Wochenplans in die Rezeptdatenbank übernehmen und verknüpfen (für Zutaten & Kochmodus)
         try:
             vorhanden = set(await self.fb.ids("rezepte", "quelle"))
@@ -428,7 +435,81 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             soll[doc_id] = {"id": doc_id, "datum": tag, "titel": titel, "quelle": "cookidoo", "zeitMin": minuten}
         return await self._plan_abgleichen(soll, von, bis)
 
+    # ------------------------------------------------------------ App-Wochenplan -> Cookidoo-Wochenplan
+    def _app_cookidoo_planung(self) -> dict[str, tuple[date, str, bool]]:
+        """Cookidoo-Rezepte, die in der App (nicht aus Cookidoo) ab heute eingeplant sind: Schlüssel -> (Tag, Cookidoo-ID, eigenes Rezept)."""
+        heute = dt_util.now().date()
+        aus: dict[str, tuple[date, str, bool]] = {}
+        for d in self.plan:
+            rid = str(d.get("rezeptId") or "")
+            if d.get("quelle") == "cookidoo" or not (rid.startswith("ck-") or rid.startswith("ckc-")):
+                continue
+            try:
+                tag = date.fromisoformat(str(d.get("datum"))[:10])
+            except ValueError:
+                continue
+            if heute <= tag <= heute + timedelta(days=60):
+                aus[f"{tag.isoformat()}|{rid}"] = (tag, rid.split("-", 1)[1], rid.startswith("ckc-"))
+        return aus
+
+    async def _plan_nach_cookidoo(self) -> None:
+        """Neu eingeplante Cookidoo-Rezepte in den Cookidoo-Wochenplan schreiben, entfernte/verschobene dort wieder austragen.
+        Es werden nur Einträge angefasst, die diese Integration selbst angelegt hat."""
+        api = self._cookidoo_api()
+        if api is None or not hasattr(api, "add_recipes_to_calendar"):
+            return
+        if self._ck_vorhanden is None:
+            return  # erst den Cookidoo-Plan einmal einlesen, damit nichts doppelt eingetragen wird
+        if self._gepusht is None:
+            self._gepusht = set(await self._push_store.async_load() or [])
+        soll = self._app_cookidoo_planung()
+        heute = dt_util.now().date().isoformat()
+        jetzt = datetime.now(timezone.utc)
+        geaendert = False
+        for key, (tag, cid, eigen) in soll.items():
+            if key in self._gepusht or self._push_pause.get(key, jetzt) > jetzt:
+                continue
+            if (tag.isoformat(), cid) in self._ck_vorhanden:
+                continue  # steht in Cookidoo schon drin (z. B. dort selbst eingeplant) – nicht doppeln, nicht verwalten
+            try:
+                if eigen and hasattr(api, "add_custom_recipes_to_calendar"):
+                    await api.add_custom_recipes_to_calendar(tag, [cid])
+                else:
+                    await api.add_recipes_to_calendar(tag, [cid])
+                self._gepusht.add(key)
+                geaendert = True
+                _LOGGER.info("In den Cookidoo-Wochenplan eingetragen: %s", key)
+            except Exception as err:  # noqa: BLE001
+                self._push_pause[key] = jetzt + timedelta(minutes=10)
+                _LOGGER.warning("Cookidoo-Wochenplan: %s nicht eingetragen: %s", key, err)
+        for key in list(self._gepusht):
+            tag_txt, rid = key.split("|", 1)
+            if tag_txt < heute:
+                self._gepusht.discard(key)  # Vergangenes nur vergessen, nicht löschen
+                geaendert = True
+                continue
+            if key in soll or self._push_pause.get(key, jetzt) > jetzt:
+                continue
+            cid, eigen = rid.split("-", 1)[1], rid.startswith("ckc-")
+            try:
+                tag = date.fromisoformat(tag_txt)
+                if eigen and hasattr(api, "remove_custom_recipe_from_calendar"):
+                    await api.remove_custom_recipe_from_calendar(tag, cid)
+                else:
+                    await api.remove_recipe_from_calendar(tag, cid)
+                _LOGGER.info("Aus dem Cookidoo-Wochenplan entfernt: %s", key)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("Cookidoo-Wochenplan: %s nicht entfernt (evtl. schon weg): %s", key, err)
+            self._gepusht.discard(key)
+            geaendert = True
+        if geaendert:
+            await self._push_store.async_save(sorted(self._gepusht))
+            self._plan_zeit = datetime.min.replace(tzinfo=timezone.utc)  # Cookidoo-Plan gleich neu einlesen
+
     async def _plan_abgleichen(self, soll: dict[str, dict], von: date, bis: date) -> bool:
+        # Gerichte, die aus dem App-Wochenplan stammen, nicht noch einmal als Cookidoo-Eintrag doppeln
+        eigene = {(str(d.get("datum"))[:10], d.get("rezeptId")) for d in self.plan if d.get("quelle") != "cookidoo" and d.get("rezeptId")}
+        soll = {k: d for k, d in soll.items() if (d.get("datum"), d.get("rezeptId")) not in eigene}
         ist = {d["id"]: d for d in self.plan if d.get("quelle") == "cookidoo"}
         setzen = [d for k, d in soll.items() if k not in ist
                   or any(ist[k].get(f) != d.get(f) for f in d if f != "id")]
