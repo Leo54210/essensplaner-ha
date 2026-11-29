@@ -1,6 +1,7 @@
 """Rezept aus Fotos lesen (auch Handschrift) – über eine KI-Aufgabe (ai_task) von Home Assistant."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -157,23 +158,30 @@ async def rezept_aus_fotos(hass: HomeAssistant, bilder: list[tuple[bytes, str]])
                 pass
 
     await hass.async_add_executor_job(schreiben)
+    daten_aufruf = {
+        "task_name": "Essensplaner: Rezept vom Foto",
+        "entity_id": entitaet,
+        "instructions": ANWEISUNG.replace("EINHEITEN", ", ".join(f'"{e}"' for e in EINHEITEN if e)),
+        "attachments": [{"media_content_id": f"media-source://media_source/{schluessel}/essensplaner-import/{n}",
+                         "media_content_type": "image/png" if n.endswith("png") else "image/jpeg"} for n in namen],
+    }
+    antwort = None
     try:
-        antwort = await hass.services.async_call(
-            "ai_task", "generate_data",
-            {
-                "task_name": "Essensplaner: Rezept vom Foto",
-                "entity_id": entitaet,
-                "instructions": ANWEISUNG.replace("EINHEITEN", ", ".join(f'"{e}"' for e in EINHEITEN if e)),
-                "attachments": [{"media_content_id": f"media-source://media_source/{schluessel}/essensplaner-import/{n}",
-                                 "media_content_type": "image/png" if n.endswith("png") else "image/jpeg"} for n in namen],
-            },
-            blocking=True, return_response=True,
-        )
-    except ImportFehler:
-        raise
-    except Exception as err:  # noqa: BLE001
-        _LOGGER.warning("KI-Aufgabe fehlgeschlagen: %s", err)
-        raise ImportFehler(f"Die KI konnte das Foto nicht lesen ({err}).") from err
+        # Die KI-Dienste sind manchmal kurz überlastet (503) – dann mit Pausen erneut versuchen
+        for versuch, pause in enumerate((0, 4, 12, 30)):
+            if pause:
+                await asyncio.sleep(pause)
+            try:
+                antwort = await hass.services.async_call("ai_task", "generate_data", daten_aufruf, blocking=True, return_response=True)
+                break
+            except Exception as err:  # noqa: BLE001
+                text = str(err)
+                voruebergehend = any(x in text for x in ("503", "UNAVAILABLE", "overloaded", "high demand", "429", "RESOURCE_EXHAUSTED", "500", "timeout", "Timeout"))
+                _LOGGER.warning("KI-Aufgabe fehlgeschlagen (Versuch %d): %s", versuch + 1, text[:300])
+                if not voruebergehend or versuch == 3:
+                    if voruebergehend:
+                        raise ImportFehler("Die KI ist gerade überlastet. Bitte in ein paar Minuten nochmal versuchen.") from err
+                    raise ImportFehler(f"Die KI konnte das Foto nicht lesen ({text[:200]}).") from err
     finally:
         await hass.async_add_executor_job(aufraeumen)
     daten = (antwort or {}).get("data")
