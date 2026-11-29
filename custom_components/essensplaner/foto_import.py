@@ -58,18 +58,55 @@ def _ki_entitaet(hass: HomeAssistant) -> str | None:
     return ids[0] if ids else None
 
 
+def _reparieren(t: str) -> str | None:
+    """Abgeschnittenes JSON retten: bis zum letzten vollständigen Element kürzen und Klammern schließen."""
+    for ende in range(len(t), 0, -1):
+        if t[ende - 1] not in "}]\"0123456789el":  # nur an plausiblen Wertenden schneiden
+            continue
+        stueck = t[:ende].rstrip().rstrip(",")
+        stapel, in_text, esc = [], False, False
+        for ch in stueck:
+            if in_text:
+                esc = (ch == "\\") and not esc
+                if ch == '"' and not esc:
+                    in_text = False
+                continue
+            if ch == '"':
+                in_text = True
+            elif ch in "{[":
+                stapel.append("}" if ch == "{" else "]")
+            elif ch in "}]" and stapel:
+                stapel.pop()
+        if in_text:
+            continue
+        try:
+            json.loads(stueck + "".join(reversed(stapel)))
+            return stueck + "".join(reversed(stapel))
+        except json.JSONDecodeError:
+            continue
+    return None
+
+
 def _json_aus(text: Any) -> dict:
     if isinstance(text, dict):
         return text
     t = str(text or "").strip()
     t = re.sub(r"^```(?:json)?\s*|\s*```$", "", t)
-    a, b = t.find("{"), t.rfind("}")
-    if a < 0 or b < a:
+    a = t.find("{")
+    if a < 0:
+        _LOGGER.warning("KI-Antwort ohne JSON: %s", t[:500])
         raise ImportFehler("Die KI hat kein lesbares Rezept geliefert.")
+    t = t[a:]
+    b = t.rfind("}")
     try:
-        return json.loads(t[a:b + 1])
-    except json.JSONDecodeError as err:
-        raise ImportFehler("Die Antwort der KI war unvollständig – bitte nochmal versuchen.") from err
+        return json.loads(t[:b + 1])
+    except json.JSONDecodeError:
+        repariert = _reparieren(t)
+        if repariert:
+            _LOGGER.info("Unvollständige KI-Antwort repariert (%d Zeichen)", len(t))
+            return json.loads(repariert)
+        _LOGGER.warning("KI-Antwort nicht lesbar (%d Zeichen): %s … %s", len(t), t[:300], t[-300:])
+        raise ImportFehler("Die Antwort der KI war unvollständig – bitte nochmal versuchen.") from None
 
 
 def _zahl(x: Any) -> float | None:
