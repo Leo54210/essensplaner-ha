@@ -31,7 +31,8 @@ class Einkaufsliste(EssensplanerEntitaet, TodoListEntity):
         aus = []
         for e in sorted(self.coordinator.einkauf, key=reihe):
             teile = []
-            m = menge_text(e.get("menge"), e.get("einheit"))
+            m = " + ".join(x for x in [menge_text(e.get("menge"), e.get("einheit"))]
+                           + [menge_text(w.get("menge"), w.get("einheit")) for w in (e.get("weitere") or [])] if x)
             if m:
                 teile.append(m)
             quellen = [q.get("titel") for q in (e.get("quellen") or []) if q.get("titel")]
