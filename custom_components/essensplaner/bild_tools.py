@@ -52,21 +52,24 @@ def rand_entfernen(daten: bytes, typ: str) -> tuple[bytes, str]:
         rand = max(ecken, key=lambda c: sum(nah(c, d) for d in ecken))
         _LOGGER.debug("Rezeptfoto %dx%d %s, Ecken %s", b, h, bild.mode, ecken)
         if sum(nah(rand, d) for d in ecken) < 2:
+            _LOGGER.info("Rezeptfoto %dx%d: keine einheitliche Randfarbe (Ecken %s)", b, h, ecken)
             return daten, typ
         diff = ImageChops.difference(rgb, Image.new("RGB", rgb.size, rand)).convert("L").point(lambda p: 255 if p > 28 else 0)
         box = diff.getbbox()
         if not box:
+            _LOGGER.info("Rezeptfoto %dx%d: einfarbig – nicht zugeschnitten", b, h)
             return daten, typ
         l, o, r, u = box
         # nur zuschneiden, wenn wirklich ein Rand da ist (> 2 %) und genug Bild übrig bleibt (> 40 %)
         if max(l, b - r) < b * 0.02 and max(o, h - u) < h * 0.02:
             return daten, typ
-        if (r - l) * (u - o) < b * h * 0.4:
+        if (r - l) < 40 or (u - o) < 40:
+            _LOGGER.info("Rezeptfoto %dx%d: Inhalt zu klein (%dx%d) – nicht zugeschnitten", b, h, r - l, u - o)
             return daten, typ
         aus = io.BytesIO()
         rgb.crop((l, o, r, u)).save(aus, "JPEG", quality=90, optimize=True)
         _LOGGER.info("Rezeptfoto: Rand entfernt (%dx%d → %dx%d)", b, h, r - l, u - o)
         return aus.getvalue(), "image/jpeg"
     except Exception as err:  # noqa: BLE001
-        _LOGGER.debug("Rand nicht entfernt: %s", err)
+        _LOGGER.info("Rezeptfoto nicht lesbar (%s): %s", typ, err)
         return daten, typ
