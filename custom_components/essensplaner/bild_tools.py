@@ -32,6 +32,7 @@ def rand_entfernen(daten: bytes, typ: str) -> tuple[bytes, str]:
         def nah(a, c):
             return sum(abs(x - y) for x, y in zip(a, c)) < 40
         rand = max(ecken, key=lambda c: sum(nah(c, d) for d in ecken))
+        _LOGGER.debug("Rezeptfoto %dx%d %s, Ecken %s", b, h, bild.mode, ecken)
         if sum(nah(rand, d) for d in ecken) < 2:
             return daten, typ
         diff = ImageChops.difference(rgb, Image.new("RGB", rgb.size, rand)).convert("L").point(lambda p: 255 if p > 28 else 0)

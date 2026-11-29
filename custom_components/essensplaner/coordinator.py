@@ -443,7 +443,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def fotos_nacharbeiten(self) -> None:
         """Einmalig: Fotos importierter Rezepte (Chefkoch/Web) von Rändern befreien – auch solche,
         die bisher nur als Link auf die Originalseite gespeichert waren."""
-        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_rand2")
+        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_rand3")
         if await store.async_load():
             return
         try:
@@ -466,6 +466,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         continue
                     geprueft += 1
                     neu, neu_typ = await self.hass.async_add_executor_job(rand_entfernen, daten, typ)
+                    _LOGGER.info("Foto %s (%s, %d KB): %s", rid, typ, len(daten) // 1024, "Rand entfernt" if neu is not daten else "kein Rand")
                     if neu is daten and pfad:
                         continue
                     neuer_pfad = f"rezepte/{rid}/titel-import-r.jpg" if neu is not daten else f"rezepte/{rid}/titel-import.jpg"
