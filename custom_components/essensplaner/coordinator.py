@@ -48,6 +48,8 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._push_store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.cookidoo_plan_push")
         self._gepusht: set[str] | None = None
         self._push_pause: dict[str, datetime] = {}
+        self._nacharbeit_laeuft = False
+        self._nacharbeit_am = datetime.now(timezone.utc)
         self._ck_vorhanden: set[tuple[str, str]] | None = None  # (Tag, Cookidoo-ID) laut letztem Einlesen des Cookidoo-Plans
 
     # ------------------------------------------------------------ Hilfen
@@ -86,6 +88,8 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if await self._cookidoo_plan():
                     await self._neu_laden("plan", erzwingen=True)
             self._rezepte_import_starten()
+            if jetzt - self._nacharbeit_am >= timedelta(hours=6) and not self._nacharbeit_laeuft:
+                self.config_entry.async_create_background_task(self.hass, self.fotos_nacharbeiten(), "essensplaner_fotos_nacharbeiten")
             await self._auftraege_pruefen()
             await self._kochen_lesen()
         except AnmeldeFehler as err:
@@ -441,18 +445,21 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ------------------------------------------------------------ bestehende Import-Fotos einmalig von Rändern befreien
     async def fotos_nacharbeiten(self) -> None:
-        """Einmalig: Fotos importierter Rezepte (Chefkoch/Web) von Rändern befreien – auch solche,
-        die bisher nur als Link auf die Originalseite gespeichert waren."""
-        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_rand3")
-        if await store.async_load():
+        """Fotos importierter Rezepte (Chefkoch/Web und eigene Cookidoo-Rezepte) von einfarbigen Rändern befreien
+        und in der App speichern. Jedes Rezept wird nur einmal bearbeitet; läuft beim Start und alle 6 Stunden."""
+        if self._nacharbeit_laeuft:
             return
+        self._nacharbeit_laeuft = True
+        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_erledigt")
         try:
+            erledigt = set(await store.async_load() or [])
             alle = await self.fb.felder("rezepte", ["bildPfad", "bild", "quelle", "url"])
             session = async_get_clientsession(self.hass)
             geprueft = korrigiert = 0
             for rid, d in alle.items():
                 pfad, bild = d.get("bildPfad") or "", d.get("bild") or ""
-                if d.get("quelle") not in ("chefkoch", "web") or not bild:
+                eigen_ck = d.get("quelle") == "cookidoo" and rid.startswith("ckc-")
+                if rid in erledigt or not bild or not (d.get("quelle") in ("chefkoch", "web") or eigen_ck):
                     continue
                 try:
                     if pfad:
@@ -463,22 +470,32 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             continue
                         daten, typ = b
                     else:
+                        erledigt.add(rid)
                         continue
                     geprueft += 1
                     neu, neu_typ = await self.hass.async_add_executor_job(rand_entfernen, daten, typ)
                     _LOGGER.info("Foto %s (%s, %d KB): %s", rid, typ, len(daten) // 1024, "Rand entfernt" if neu is not daten else "kein Rand")
-                    if neu is daten and pfad:
+                    if neu is not daten:
+                        neuer_pfad = f"rezepte/{rid}/titel-import-r.jpg"
+                    elif not pfad and not eigen_ck:
+                        neuer_pfad = f"rezepte/{rid}/titel-import.jpg"  # nur verlinktes Foto in der App sichern
+                    else:
+                        erledigt.add(rid)
                         continue
-                    neuer_pfad = f"rezepte/{rid}/titel-import-r.jpg" if neu is not daten else f"rezepte/{rid}/titel-import.jpg"
                     url = await self.fb.hochladen(neuer_pfad, neu, neu_typ)
                     await self.fb.schreiben("rezepte", aendern=[{"id": rid, "bild": url, "bildPfad": neuer_pfad}], zaehler=False)
                     korrigiert += neu is not daten
+                    erledigt.add(rid)
                 except Exception as err:  # noqa: BLE001
                     _LOGGER.info("Foto von %s nicht nachbearbeitet: %s", rid, err)
-            _LOGGER.info("Rezeptfotos nachbearbeitet: %d geprüft, %d mit Rand korrigiert", geprueft, korrigiert)
-            await store.async_save({"fertig": True})
+            if geprueft:
+                _LOGGER.info("Rezeptfotos nachbearbeitet: %d geprüft, %d mit Rand korrigiert", geprueft, korrigiert)
+            await store.async_save(sorted(erledigt))
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Nacharbeit der Rezeptfotos fehlgeschlagen: %s", err)
+        finally:
+            self._nacharbeit_laeuft = False
+            self._nacharbeit_am = datetime.now(timezone.utc)
 
     # ------------------------------------------------------------ App-Wochenplan -> Cookidoo-Wochenplan
     def _app_cookidoo_planung(self) -> dict[str, tuple[date, str, bool]]:
