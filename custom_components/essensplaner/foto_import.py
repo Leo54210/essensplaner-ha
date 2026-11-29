@@ -58,35 +58,6 @@ def _ki_entitaet(hass: HomeAssistant) -> str | None:
     return ids[0] if ids else None
 
 
-def _reparieren(t: str) -> str | None:
-    """Abgeschnittenes JSON retten: bis zum letzten vollständigen Element kürzen und Klammern schließen."""
-    for ende in range(len(t), 0, -1):
-        if t[ende - 1] not in "}]\"0123456789el":  # nur an plausiblen Wertenden schneiden
-            continue
-        stueck = t[:ende].rstrip().rstrip(",")
-        stapel, in_text, esc = [], False, False
-        for ch in stueck:
-            if in_text:
-                esc = (ch == "\\") and not esc
-                if ch == '"' and not esc:
-                    in_text = False
-                continue
-            if ch == '"':
-                in_text = True
-            elif ch in "{[":
-                stapel.append("}" if ch == "{" else "]")
-            elif ch in "}]" and stapel:
-                stapel.pop()
-        if in_text:
-            continue
-        try:
-            json.loads(stueck + "".join(reversed(stapel)))
-            return stueck + "".join(reversed(stapel))
-        except json.JSONDecodeError:
-            continue
-    return None
-
-
 def _json_aus(text: Any) -> dict:
     if isinstance(text, dict):
         return text
@@ -101,10 +72,7 @@ def _json_aus(text: Any) -> dict:
     try:
         return json.loads(t[:b + 1])
     except json.JSONDecodeError:
-        repariert = _reparieren(t)
-        if repariert:
-            _LOGGER.info("Unvollständige KI-Antwort repariert (%d Zeichen)", len(t))
-            return json.loads(repariert)
+        # Abgeschnittene Antwort: nie teilweise übernehmen – lieber neu anfragen bzw. Fehler melden
         _LOGGER.warning("KI-Antwort nicht lesbar (%d Zeichen): %s … %s", len(t), t[:300], t[-300:])
         raise ImportFehler("Die Antwort der KI war unvollständig – bitte nochmal versuchen.") from None
 
@@ -203,6 +171,7 @@ async def rezept_aus_fotos(hass: HomeAssistant, bilder: list[tuple[bytes, str]])
                          "media_content_type": "image/png" if n.endswith("png") else "image/jpeg"} for n in namen],
     }
     antwort = None
+    rezept: dict = {}
     try:
         # Die KI-Dienste sind manchmal kurz überlastet (503) – dann mit Pausen erneut versuchen
         for versuch, pause in enumerate((0, 4, 12, 30)):
@@ -210,7 +179,6 @@ async def rezept_aus_fotos(hass: HomeAssistant, bilder: list[tuple[bytes, str]])
                 await asyncio.sleep(pause)
             try:
                 antwort = await hass.services.async_call("ai_task", "generate_data", daten_aufruf, blocking=True, return_response=True)
-                break
             except Exception as err:  # noqa: BLE001
                 text = str(err)
                 voruebergehend = any(x in text for x in ("503", "UNAVAILABLE", "overloaded", "high demand", "429", "RESOURCE_EXHAUSTED", "500", "timeout", "Timeout"))
@@ -219,7 +187,16 @@ async def rezept_aus_fotos(hass: HomeAssistant, bilder: list[tuple[bytes, str]])
                     if voruebergehend:
                         raise ImportFehler("Die KI ist gerade überlastet. Bitte in ein paar Minuten nochmal versuchen.") from err
                     raise ImportFehler(f"Die KI konnte das Foto nicht lesen ({text[:200]}).") from err
+                continue
+            # Antwort muss vollständig lesbar sein – sonst neu anfragen (höchstens zweimal)
+            try:
+                rezept = _rezept_aufbereiten(_json_aus((antwort or {}).get("data")))
+                break
+            except ImportFehler as err:
+                unvollstaendig = "unvollständig" in str(err) or "kein lesbares" in str(err)
+                if not unvollstaendig or versuch >= 2:
+                    raise
+                _LOGGER.warning("KI-Antwort unvollständig – frage erneut an (Versuch %d)", versuch + 1)
     finally:
         await hass.async_add_executor_job(aufraeumen)
-    daten = (antwort or {}).get("data")
-    return _rezept_aufbereiten(_json_aus(daten))
+    return rezept
