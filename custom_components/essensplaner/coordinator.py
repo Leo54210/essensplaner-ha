@@ -18,7 +18,7 @@ from .cookidoo_import import aufraeumen, gespeicherte_rezepte, rezept_aus_eigene
 from .const import (CONF_COOKIDOO_ABONNIERT, CONF_COOKIDOO_AUFRAEUMEN, CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_REZEPTE, COOKIDOO_REZEPTE_ALLE, CONF_COOKIDOO_TODO, CONF_REFRESH, COOKIDOO_JEDE_N,
                     COOKIDOO_PLAN_JEDE_N, DOMAIN, INTERVALL, QUELLE_COOKIDOO)
 from .firebase import AnmeldeFehler, Firebase, FirebaseFehler, neue_id
-from .bild_tools import rand_entfernen
+from .bild_tools import rand_entfernen, svg_raster
 from .foto_import import rezept_aus_fotos
 from .web_import import ImportFehler, bild_laden, rezept_laden
 from .lebensmittel import basis_menge, bereich_raten, namens_schluessel, zeile_lesen
@@ -450,7 +450,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._nacharbeit_laeuft:
             return
         self._nacharbeit_laeuft = True
-        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_erledigt")
+        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_erledigt2")
         try:
             erledigt = set(await store.async_load() or [])
             alle = await self.fb.felder("rezepte", ["bildPfad", "bild", "quelle", "url"])
@@ -473,8 +473,21 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         erledigt.add(rid)
                         continue
                     geprueft += 1
+                    svg = "svg" in typ
+                    if svg:
+                        # SVG-Hülle (so liefert Cookidoo manche eigenen Fotos): das Foto darin herausholen
+                        inner = svg_raster(daten)
+                        if isinstance(inner, str):
+                            inner = await bild_laden(session, inner, d.get("url"))
+                        if not inner:
+                            _LOGGER.info("Foto %s: SVG ohne eingebettetes Foto", rid)
+                            erledigt.add(rid)
+                            continue
+                        daten, typ = inner
                     neu, neu_typ = await self.hass.async_add_executor_job(rand_entfernen, daten, typ)
-                    _LOGGER.info("Foto %s (%s, %d KB): %s", rid, typ, len(daten) // 1024, "Rand entfernt" if neu is not daten else "kein Rand")
+                    if svg and neu is daten:
+                        neu = bytes(daten)  # ausgepacktes Foto auf jeden Fall speichern
+                    _LOGGER.info("Foto %s (%s, %d KB): %s", rid, typ, len(daten) // 1024, "aus SVG ausgepackt" if svg else "Rand entfernt" if neu is not daten else "kein Rand")
                     if neu is not daten:
                         neuer_pfad = f"rezepte/{rid}/titel-import-r.jpg"
                     elif not pfad and not eigen_ck:

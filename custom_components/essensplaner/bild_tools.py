@@ -7,6 +7,24 @@ import logging
 _LOGGER = logging.getLogger(__name__)
 
 
+def svg_raster(daten: bytes) -> tuple[bytes, str] | str | None:
+    """Aus einer SVG-Hülle das eingebettete Foto holen: (Inhalt, Typ) bei data:-URI, sonst die verlinkte Adresse."""
+    import base64
+    import re
+    text = daten.decode("utf-8", "ignore")
+    m = re.search(r'<image[^>]+(?:xlink:)?href\s*=\s*["\']([^"\']+)["\']', text, re.I)
+    if not m:
+        return None
+    href = m.group(1).strip()
+    d = re.match(r"data:(image/[\w.+-]+);base64,(.*)", href, re.S)
+    if d:
+        try:
+            return base64.b64decode(re.sub(r"\s+", "", d.group(2))), d.group(1)
+        except Exception:  # noqa: BLE001
+            return None
+    return href if href.startswith("http") else None
+
+
 def rand_entfernen(daten: bytes, typ: str) -> tuple[bytes, str]:
     """Gibt das Bild ohne einfarbigen Rand zurück – oder unverändert, wenn es keinen gibt."""
     try:
