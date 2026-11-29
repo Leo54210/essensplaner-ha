@@ -16,7 +16,14 @@ def rand_entfernen(daten: bytes, typ: str) -> tuple[bytes, str]:
     try:
         bild = Image.open(io.BytesIO(daten))
         bild.load()
-        rgb = bild.convert("RGB")
+        if bild.mode in ("RGBA", "LA", "P"):
+            # Transparenz wie im Browser auf Weiß legen
+            rgba = bild.convert("RGBA")
+            grund = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            grund.alpha_composite(rgba)
+            rgb = grund.convert("RGB")
+        else:
+            rgb = bild.convert("RGB")
         b, h = rgb.size
         if b < 50 or h < 50:
             return daten, typ

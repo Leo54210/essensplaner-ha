@@ -9,6 +9,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -440,28 +441,40 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ------------------------------------------------------------ bestehende Import-Fotos einmalig von Rändern befreien
     async def fotos_nacharbeiten(self) -> None:
-        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_rand")
+        """Einmalig: Fotos importierter Rezepte (Chefkoch/Web) von Rändern befreien – auch solche,
+        die bisher nur als Link auf die Originalseite gespeichert waren."""
+        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_rand2")
         if await store.async_load():
             return
         try:
-            alle = await self.fb.felder("rezepte", ["bildPfad"])
-            anzahl = 0
+            alle = await self.fb.felder("rezepte", ["bildPfad", "bild", "quelle", "url"])
+            session = async_get_clientsession(self.hass)
+            geprueft = korrigiert = 0
             for rid, d in alle.items():
-                pfad = d.get("bildPfad") or ""
-                if "/titel-import." not in pfad:
+                pfad, bild = d.get("bildPfad") or "", d.get("bild") or ""
+                if d.get("quelle") not in ("chefkoch", "web") or not bild:
                     continue
                 try:
-                    daten, typ = await self.fb.herunterladen(pfad)
-                    neu, neu_typ = await self.hass.async_add_executor_job(rand_entfernen, daten, typ)
-                    if neu is daten:
+                    if pfad:
+                        daten, typ = await self.fb.herunterladen(pfad)
+                    elif bild.startswith("http") and "firebasestorage" not in bild:
+                        b = await bild_laden(session, bild, d.get("url"))
+                        if not b:
+                            continue
+                        daten, typ = b
+                    else:
                         continue
-                    neuer_pfad = f"rezepte/{rid}/titel-import-r.jpg"
+                    geprueft += 1
+                    neu, neu_typ = await self.hass.async_add_executor_job(rand_entfernen, daten, typ)
+                    if neu is daten and pfad:
+                        continue
+                    neuer_pfad = f"rezepte/{rid}/titel-import-r.jpg" if neu is not daten else f"rezepte/{rid}/titel-import.jpg"
                     url = await self.fb.hochladen(neuer_pfad, neu, neu_typ)
                     await self.fb.schreiben("rezepte", aendern=[{"id": rid, "bild": url, "bildPfad": neuer_pfad}], zaehler=False)
-                    anzahl += 1
+                    korrigiert += neu is not daten
                 except Exception as err:  # noqa: BLE001
-                    _LOGGER.debug("Foto von %s nicht nachbearbeitet: %s", rid, err)
-            _LOGGER.info("Rezeptfotos nachbearbeitet: %d mit Rand korrigiert", anzahl)
+                    _LOGGER.info("Foto von %s nicht nachbearbeitet: %s", rid, err)
+            _LOGGER.info("Rezeptfotos nachbearbeitet: %d geprüft, %d mit Rand korrigiert", geprueft, korrigiert)
             await store.async_save({"fertig": True})
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Nacharbeit der Rezeptfotos fehlgeschlagen: %s", err)
