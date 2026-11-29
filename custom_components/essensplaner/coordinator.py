@@ -450,7 +450,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._nacharbeit_laeuft:
             return
         self._nacharbeit_laeuft = True
-        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_erledigt2")
+        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_erledigt3")
         try:
             erledigt = set(await store.async_load() or [])
             alle = await self.fb.felder("rezepte", ["bildPfad", "bild", "quelle", "url"])

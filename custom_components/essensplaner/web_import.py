@@ -190,7 +190,8 @@ async def rezept_laden(session: aiohttp.ClientSession, url: str) -> dict:
 
 
 async def bild_laden(session: aiohttp.ClientSession, url: str, seite: str | None = None) -> tuple[bytes, str] | None:
-    kopf = {"User-Agent": UA, "Accept": "image/avif,image/webp,image/jpeg,image/*;q=0.8"}
+    # JPEG/PNG bevorzugen – die lassen sich zuschneiden (AVIF kann Home Assistant nicht immer öffnen)
+    kopf = {"User-Agent": UA, "Accept": "image/jpeg,image/png;q=0.9,image/webp;q=0.6,image/*;q=0.3"}
     if seite:
         kopf["Referer"] = seite
     try:
