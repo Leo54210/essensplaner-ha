@@ -18,7 +18,7 @@ from .cookidoo_import import aufraeumen, gespeicherte_rezepte, rezept_aus_eigene
 from .const import (CONF_COOKIDOO_ABONNIERT, CONF_COOKIDOO_AUFRAEUMEN, CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_REZEPTE, COOKIDOO_REZEPTE_ALLE, CONF_COOKIDOO_TODO, CONF_REFRESH, COOKIDOO_JEDE_N,
                     COOKIDOO_PLAN_JEDE_N, DOMAIN, INTERVALL, QUELLE_COOKIDOO)
 from .firebase import AnmeldeFehler, Firebase, FirebaseFehler, neue_id
-from .bild_tools import rand_entfernen, svg_raster
+from .bild_tools import rand_entfernen, svg_raster, vollstaendig
 from .foto_import import rezept_aus_fotos
 from .web_import import ImportFehler, bild_laden, rezept_laden
 from .lebensmittel import basis_menge, bereich_raten, namens_schluessel, zeile_lesen
@@ -450,7 +450,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._nacharbeit_laeuft:
             return
         self._nacharbeit_laeuft = True
-        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_erledigt4")
+        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.fotos_erledigt5")  # 5: abgeschnittene Fotos neu laden
         try:
             erledigt = set(await store.async_load() or [])
             alle = await self.fb.felder("rezepte", ["bildPfad", "bild", "quelle", "url"])
@@ -464,6 +464,28 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 try:
                     if pfad:
                         daten, typ = await self.fb.herunterladen(pfad)
+                        if "svg" not in typ and not await self.hass.async_add_executor_job(vollstaendig, daten):
+                            # früher beim Import abgeschnitten gespeichert: Foto von der Originalseite neu holen
+                            quelle = None
+                            if d.get("url") and d.get("quelle") in ("chefkoch", "web"):
+                                try:
+                                    quelle = (await rezept_laden(session, d["url"])).get("_bild")
+                                except Exception as err:  # noqa: BLE001
+                                    _LOGGER.info("Foto %s: Originalseite nicht lesbar: %s", rid, err)
+                            b = await bild_laden(session, quelle, d.get("url")) if quelle else None
+                            if not b:
+                                _LOGGER.info("Foto %s ist abgeschnitten, Original nicht ladbar", rid)
+                                continue
+                            daten, typ = b
+                            neu, neu_typ = await self.hass.async_add_executor_job(rand_entfernen, daten, typ)
+                            neuer_pfad = f"rezepte/{rid}/titel-import-v{int(datetime.now().timestamp())}.jpg"
+                            url = await self.fb.hochladen(neuer_pfad, neu, neu_typ)
+                            await self.fb.schreiben("rezepte", aendern=[{"id": rid, "bild": url, "bildPfad": neuer_pfad}], zaehler=False)
+                            _LOGGER.info("Foto %s war abgeschnitten – neu geladen (%d KB)", rid, len(neu) // 1024)
+                            geprueft += 1
+                            korrigiert += 1
+                            erledigt.add(rid)
+                            continue
                     elif bild.startswith("http") and "firebasestorage" not in bild:
                         b = await bild_laden(session, bild, d.get("url"))
                         if not b:

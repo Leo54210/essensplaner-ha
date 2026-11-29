@@ -202,8 +202,16 @@ async def bild_laden(session: aiohttp.ClientSession, url: str, seite: str | None
             if a.status >= 400 or not typ.startswith("image/"):
                 _LOGGER.warning("Rezeptfoto nicht ladbar (%s, %s): %s", a.status, typ, url)
                 return None
-            daten = await a.content.read(5 * 1024 * 1024 + 1)
-            return (daten, typ) if 0 < len(daten) <= 5 * 1024 * 1024 else None
+            # Komplett lesen: content.read(n) liefert oft nur das erste Datenpaket – das Foto war dann abgeschnitten
+            grenze, teile, groesse = 5 * 1024 * 1024, [], 0
+            async for stueck in a.content.iter_chunked(65536):
+                groesse += len(stueck)
+                if groesse > grenze:
+                    _LOGGER.warning("Rezeptfoto zu groß (> 5 MB): %s", url)
+                    return None
+                teile.append(stueck)
+            daten = b"".join(teile)
+            return (daten, typ) if daten else None
     except Exception as err:  # noqa: BLE001
         _LOGGER.warning("Rezeptfoto %s nicht geladen: %s", url, err)
         return None

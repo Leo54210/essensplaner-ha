@@ -25,6 +25,19 @@ def svg_raster(daten: bytes) -> tuple[bytes, str] | str | None:
     return href if href.startswith("http") else None
 
 
+def vollstaendig(daten: bytes) -> bool:
+    """False, wenn die Bilddatei abgeschnitten oder unlesbar ist (Browser zeigen dann nur einen Streifen)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return True
+    try:
+        Image.open(io.BytesIO(daten)).load()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def rand_entfernen(daten: bytes, typ: str) -> tuple[bytes, str]:
     """Gibt das Bild ohne einfarbigen Rand zurück – oder unverändert, wenn es keinen gibt."""
     try:
