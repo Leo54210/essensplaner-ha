@@ -4,11 +4,11 @@
   "codeowners": ["@Leo54210"],
   "config_flow": true,
   "dependencies": ["todo", "calendar"],
-  "after_dependencies": ["cookidoo"],
+  "after_dependencies": ["cookidoo", "ai_task", "media_source"],
   "documentation": "https://github.com/Leo54210/essensplaner-ha",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/Leo54210/essensplaner-ha/issues",
   "requirements": [],
-  "version": "0.18"
+  "version": "0.19"
 }

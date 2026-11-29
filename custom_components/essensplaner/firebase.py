@@ -175,6 +175,16 @@ class Firebase:
         dl = (antwort.get("downloadTokens") or "").split(",")[0]
         return f"https://firebasestorage.googleapis.com/v0/b/{BUCKET}/o/{quote(pfad, safe='')}?alt=media&token={dl}"
 
+    async def herunterladen(self, pfad: str) -> tuple[bytes, str]:
+        """Datei aus Firebase Storage laden (Inhalt, MIME-Typ)."""
+        token = await self._token()
+        url = f"https://firebasestorage.googleapis.com/v0/b/{BUCKET}/o/{quote(pfad, safe='')}"
+        async with self._session.get(url, params={"alt": "media"}, headers={"Authorization": f"Firebase {token}"},
+                                     timeout=aiohttp.ClientTimeout(total=40)) as r:
+            if r.status >= 400:
+                raise FirebaseFehler(f"Download: HTTP {r.status}")
+            return await r.read(), r.headers.get("Content-Type", "image/jpeg")
+
     async def felder(self, sammlung: str, felder: list[str]) -> dict[str, dict]:
         """Einige Felder aller Dokumente lesen."""
         aus, token = {}, None

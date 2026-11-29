@@ -17,6 +17,7 @@ from .cookidoo_import import aufraeumen, gespeicherte_rezepte, rezept_aus_eigene
 from .const import (CONF_COOKIDOO_ABONNIERT, CONF_COOKIDOO_AUFRAEUMEN, CONF_COOKIDOO_KALENDER, CONF_COOKIDOO_REZEPTE, COOKIDOO_REZEPTE_ALLE, CONF_COOKIDOO_TODO, CONF_REFRESH, COOKIDOO_JEDE_N,
                     COOKIDOO_PLAN_JEDE_N, DOMAIN, INTERVALL, QUELLE_COOKIDOO)
 from .firebase import AnmeldeFehler, Firebase, FirebaseFehler, neue_id
+from .foto_import import rezept_aus_fotos
 from .web_import import ImportFehler, bild_laden, rezept_laden
 from .lebensmittel import basis_menge, bereich_raten, namens_schluessel, zeile_lesen
 
@@ -306,11 +307,31 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._auftraege_laufen.add(a["id"])
                 self.entry.async_create_background_task(self.hass, self._auftrag(a), f"essensplaner_auftrag_{a['id']}")
 
+    async def _foto_auftrag(self, a: dict) -> None:
+        """Rezept aus hochgeladenen Fotos per KI-Aufgabe lesen."""
+        fotos = [f for f in (a.get("fotos") or []) if f.get("pfad")]
+        if not fotos:
+            raise ImportFehler("Es wurden keine Fotos übertragen.")
+        bilder = [await self.fb.herunterladen(f["pfad"]) for f in fotos[:6]]
+        rezept = await rezept_aus_fotos(self.hass, bilder)
+        rid = a["id"]
+        gericht = rezept.pop("_gericht_foto", False)
+        rezept |= {"id": rid, "bild": None, "bildPfad": None, "erstelltVon": a.get("von"), "erstelltAm": datetime.now(timezone.utc),
+                   "quellFotos": [{"url": f.get("url"), "pfad": f["pfad"]} for f in fotos]}
+        if gericht and len(fotos) == 1:
+            rezept["bild"], rezept["bildPfad"] = fotos[0].get("url"), fotos[0]["pfad"]
+        await self.fb.schreiben("rezepte", setzen=[rezept], zaehler=False)
+        await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "rezeptId": rid, "titel": rezept["titel"]}], zaehler=False)
+        _LOGGER.info("Rezept „%s“ aus %d Foto(s) gelesen", rezept["titel"], len(fotos))
+
     async def _auftrag(self, a: dict) -> None:
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
         session = async_get_clientsession(self.hass)
         try:
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "laeuft"}], zaehler=False)
+            if a.get("typ") == "foto-import":
+                await self._foto_auftrag(a)
+                return
             rezept = await rezept_laden(session, a.get("url", ""))
             rid = neue_id()
             bild_url = rezept.pop("_bild", None)
