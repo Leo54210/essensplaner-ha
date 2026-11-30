@@ -83,6 +83,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if await self._cookidoo_einkauf():
                     await self._neu_laden("einkauf", erzwingen=True)
             await self._plan_nach_cookidoo()
+            await self._besuch_spiegeln()
             if self._option(CONF_COOKIDOO_KALENDER) and jetzt - self._plan_zeit >= timedelta(minutes=5):
                 self._plan_zeit = jetzt
                 if await self._cookidoo_plan():
@@ -531,6 +532,23 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         finally:
             self._nacharbeit_laeuft = False
             self._nacharbeit_am = datetime.now(timezone.utc)
+
+    # ------------------------------------------------------------ Besuchsmodus an die App melden
+    BESUCH_ENTITAET = "input_boolean.besuchsmodus"
+
+    async def _besuch_spiegeln(self) -> None:
+        """Den Besuchsmodus-Helfer nach Firestore (kochen/besuch) spiegeln: ist er an, legt die App beim Fertigkochen
+        eines geplanten Gerichts einen Teilen-Link an, den die Kochkarte als QR-Code zeigt."""
+        zustand = self.hass.states.get(self._option("besuch_entitaet") or self.BESUCH_ENTITAET)
+        an = bool(zustand and zustand.state == "on")
+        if getattr(self, "_besuch_gemeldet", None) == an:
+            return
+        try:
+            await self.fb.schreiben("kochen", setzen=[{"id": "besuch", "aktiv": an, "seit": datetime.now(timezone.utc)}], zaehler=False)
+            self._besuch_gemeldet = an
+            _LOGGER.info("Besuchsmodus an die App gemeldet: %s", "an" if an else "aus")
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Besuchsmodus nicht gemeldet: %s", err)
 
     # ------------------------------------------------------------ App-Wochenplan -> Cookidoo-Wochenplan
     def _app_cookidoo_planung(self) -> dict[str, tuple[date, str, bool]]:

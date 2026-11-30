@@ -14,7 +14,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     async_add_entities([KochSchritt(entry.runtime_data, "aktiv"), KochSchritt(entry.runtime_data, "aktiv2")])
 
 
-BEKANNT = {"id", "aktiv", "rezeptId", "titel", "bild", "schritt", "anzahl", "portionen", "text", "naechster", "abschnitt",
+BEKANNT = {"id", "aktiv", "fertig", "rezeptId", "titel", "bild", "schritt", "anzahl", "portionen", "text", "naechster", "abschnitt",
            "thermomix", "timerMin", "timer", "wer", "weitere", "uid", "gestartet", "zeitMin", "zuletzt", "geaendertAm", "geaendertVon", "beendet"}
 
 
@@ -38,8 +38,12 @@ class KochSchritt(EssensplanerEntitaet, SensorEntity):
         k = self.coordinator.kochstaende.get(self._slot) or {}
         aktiv = self.coordinator.kocht(self._slot)
         if not aktiv:
+            f = k.get("fertig") or {}
             return {"status": "kocht nicht", "zuletzt_rezept": k.get("titel"), "zuletzt": k.get("zuletzt"),
-                    "automatisch_beendet": k.get("beendet") == "automatisch"}
+                    "automatisch_beendet": k.get("beendet") == "automatisch",
+                    # fertig gekochtes Gericht im Besuchsmodus: die Kochkarte zeigt dazu einen QR-Code zum Rezept
+                    "fertig_titel": f.get("titel"), "fertig_wer": f.get("wer"), "fertig_link": f.get("link"),
+                    "fertig_um": f.get("um"), "fertig_bild": f.get("bild"), "fertig_cookidoo": bool(f.get("cookidoo"))}
         n = int(k.get("anzahl") or 0)
         s = int(k.get("schritt") or 0)
         timer = [t for t in (k.get("timer") or []) if not t.get("fertig")]
