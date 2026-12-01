@@ -35,6 +35,8 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.plan: list[dict] = []
         self._versionen: dict[str, Any] = {}
         self._runde = 0
+        self._signal = None  # letzte Version von meta/signal
+        self._voll_am = datetime.min.replace(tzinfo=timezone.utc)
         self._store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.cookidoo")
         self._bekannt: set[str] | None = None
         self._rezepte_import_am: datetime | None = None
@@ -75,9 +77,16 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         self._runde += 1
         try:
-            await self._neu_laden("einkauf")
-            await self._neu_laden("plan")
             jetzt = datetime.now(timezone.utc)
+            # Sparsam lesen: pro Runde nur meta/signal (die App erhöht es bei jeder Änderung). Nur wenn es sich
+            # geändert hat – oder alle 5 Minuten zur Sicherheit (ältere App-Versionen) – werden die Einzelzähler gelesen.
+            signal = ((await self.fb.lesen("meta/signal")) or {}).get("version", 0)
+            voll = signal != self._signal or jetzt - self._voll_am >= timedelta(minutes=5)
+            self._signal = signal
+            if voll:
+                self._voll_am = jetzt
+                await self._neu_laden("einkauf")
+                await self._neu_laden("plan")
             if self._option(CONF_COOKIDOO_TODO) and jetzt - self._ck_zeit >= timedelta(seconds=30):
                 self._ck_zeit = jetzt
                 if await self._cookidoo_einkauf():
@@ -91,8 +100,9 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._rezepte_import_starten()
             if jetzt - self._nacharbeit_am >= timedelta(hours=6) and not self._nacharbeit_laeuft:
                 self.config_entry.async_create_background_task(self.hass, self.fotos_nacharbeiten(), "essensplaner_fotos_nacharbeiten")
-            await self._auftraege_pruefen()
-            await self._kochen_lesen()
+            if voll:
+                await self._auftraege_pruefen()
+            await self._kochen_lesen(voll)
         except AnmeldeFehler as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except FirebaseFehler as err:
@@ -294,10 +304,11 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         letzte = self._letzte_aktivitaet(slot)
         return letzte is None or datetime.now(timezone.utc) - letzte < self.KEIN_FORTSCHRITT
 
-    async def _kochen_lesen(self) -> None:
+    async def _kochen_lesen(self, lesen: bool = True) -> None:
         for slot in self.SLOTS:
-            k = await self.fb.lesen(f"kochen/{slot}") or {}
-            self.kochstaende[slot] = k
+            if lesen:
+                self.kochstaende[slot] = await self.fb.lesen(f"kochen/{slot}") or {}
+            k = self.kochstaende.get(slot) or {}
             # 2 Stunden ohne Fortschritt: Kochvorgang automatisch beenden (auch für die App)
             if k.get("aktiv") and not self.kocht(slot):
                 try:
