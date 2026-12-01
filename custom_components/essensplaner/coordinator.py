@@ -317,8 +317,14 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _LOGGER.info("Kochvorgang „%s“ nach 2 Stunden ohne Fortschritt automatisch beendet", k.get("titel"))
                 except Exception as err:  # noqa: BLE001
                     _LOGGER.debug("Kochvorgang nicht beendet: %s", err)
-        # während gekocht wird alle 2 Sekunden nachsehen, sonst alle 10
-        self.update_interval = timedelta(seconds=2) if any(self.kocht(x) for x in self.SLOTS) else INTERVALL
+        # während gekocht wird alle 2 Sekunden nachsehen, nachts (23–8 Uhr) nur alle 5 Minuten, sonst alle 10 Sekunden
+        stunde = dt_util.now().hour
+        if any(self.kocht(x) for x in self.SLOTS):
+            self.update_interval = timedelta(seconds=2)
+        elif stunde >= 23 or stunde < 8:
+            self.update_interval = timedelta(minutes=5)
+        else:
+            self.update_interval = INTERVALL
 
     # ------------------------------------------------------------ Aufträge aus der App (Rezept-Import per Link)
     async def _auftraege_pruefen(self) -> None:
