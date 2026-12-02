@@ -323,6 +323,9 @@ class VibeKoordinator(DataUpdateCoordinator[dict]):
         gesamt = {"monat": 0.0, "vormonat": 0.0, "gesamt": 0.0}
         dienste: dict[str, dict] = {}
         tage: dict[str, float] = {}
+        tage_gemini: dict[str, float] = {}
+        monate: dict[str, float] = {}
+        monate_gemini: dict[str, float] = {}
         gemini = {"monat": 0.0, "vormonat": 0.0, "gesamt": 0.0}
         waehrung = "EUR"
         for dienst, tag, m, betrag, w in zeilen:
@@ -336,12 +339,21 @@ class VibeKoordinator(DataUpdateCoordinator[dict]):
                     ziel["monat"] += b
                 elif m == vormonat:
                     ziel["vormonat"] += b
-            if tag and tag >= (heute - timedelta(days=30)).isoformat():
+            if tag and tag >= (heute - timedelta(days=45)).isoformat():
                 tage[tag] = tage.get(tag, 0.0) + b
+                if ist_gemini:
+                    tage_gemini[tag] = tage_gemini.get(tag, 0.0) + b
+            if m:
+                monate[m] = monate.get(m, 0.0) + b
+                if ist_gemini:
+                    monate_gemini[m] = monate_gemini.get(m, 0.0) + b
         runden = lambda x: {k: round(v, 2) for k, v in x.items()}  # noqa: E731
         self.daten["kosten"] = {
             "waehrung": waehrung, **runden(gesamt), "gemini": runden(gemini),
             "dienste": {k: runden(v) for k, v in sorted(dienste.items(), key=lambda kv: -kv[1]["gesamt"]) if round(v["gesamt"], 2)},
             "tage": {k: round(v, 3) for k, v in sorted(tage.items())},
+            "tage_gemini": {k: round(v, 3) for k, v in sorted(tage_gemini.items())},
+            "monate": {k: round(v, 2) for k, v in sorted(monate.items())},
+            "monate_gemini": {k: round(v, 2) for k, v in sorted(monate_gemini.items())},
             "stand": dt_util.now().isoformat(),
         }
