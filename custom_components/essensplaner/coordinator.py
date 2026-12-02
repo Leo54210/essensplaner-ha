@@ -37,6 +37,8 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._versionen: dict[str, Any] = {}
         self._runde = 0
         self._signal = None  # letzte Version von meta/signal
+        self._rezept_ids_cache: set[str] = set()
+        self._rezept_ids_am: datetime | None = None
         self._voll_am = datetime.min.replace(tzinfo=timezone.utc)
         self._store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.cookidoo")
         self._bekannt: set[str] | None = None
@@ -63,6 +65,14 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.fb.refresh_token != self.entry.data.get(CONF_REFRESH):
             self.hass.config_entries.async_update_entry(
                 self.entry, data={**self.entry.data, CONF_REFRESH: self.fb.refresh_token})
+
+    async def _rezept_ids(self, neu: bool = False) -> set[str]:
+        """IDs aller Rezepte – zwischengespeichert (höchstens alle 6 Stunden frisch gelesen)."""
+        jetzt = datetime.now(timezone.utc)
+        if neu or self._rezept_ids_am is None or jetzt - self._rezept_ids_am > timedelta(hours=6):
+            self._rezept_ids_cache = set(await self.fb.ids("rezepte", "quelle"))
+            self._rezept_ids_am = jetzt
+        return self._rezept_ids_cache
 
     async def _neu_laden(self, sammlung: str, erzwingen: bool = False) -> bool:
         meta = await self.fb.lesen(f"meta/{sammlung}")
@@ -264,14 +274,20 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._ck_vorhanden = {(d["datum"], str(d.get("cookidooId"))) for d in soll.values() if d.get("cookidooId")}
         # Rezepte des Wochenplans in die Rezeptdatenbank übernehmen und verknüpfen (für Zutaten & Kochmodus)
         try:
-            vorhanden = set(await self.fb.ids("rezepte", "quelle"))
-            fehlend = {d["cookidooId"]: [] for d in soll.values() if d.get("cookidooId") and not d["_eigen"]}
-            await rezepte_importieren(api, self.fb, vorhanden, fehlend)
+            # Rezept-IDs aus dem Zwischenspeicher – früher wurden hier alle 5 Minuten zweimal alle Rezepte gelesen (~140.000 Lesezugriffe/Tag)
+            vorhanden = await self._rezept_ids()
+            fehlend = {d["cookidooId"]: [] for d in soll.values() if d.get("cookidooId") and not d["_eigen"] and f"ck-{d['cookidooId']}" not in vorhanden}
+            neu = False
+            if fehlend:
+                await rezepte_importieren(api, self.fb, vorhanden, fehlend)
+                neu = True
             for d in soll.values():
                 if d["_eigen"] and d.get("cookidooId") and f"ckc-{d['cookidooId']}" not in vorhanden and hasattr(api, "get_custom_recipe"):
                     eigen = rezept_aus_eigenem(await api.get_custom_recipe(d["cookidooId"]))
                     await self.fb.schreiben("rezepte", setzen=[{**eigen, "erstelltAm": datetime.now(timezone.utc)}], zaehler=False)
-            vorhanden = set(await self.fb.ids("rezepte", "quelle"))
+                    neu = True
+            if neu:
+                vorhanden = await self._rezept_ids(neu=True)
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Rezepte aus dem Cookidoo-Wochenplan nicht übernommen: %s", err)
         for d in soll.values():
@@ -437,8 +453,9 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _rezepte_import(self, api) -> None:
         try:
             ids, eigene = await gespeicherte_rezepte(api, self.entry.options.get(CONF_COOKIDOO_ABONNIERT, False))
-            vorhanden = set(await self.fb.ids("rezepte", "quelle"))
+            vorhanden = await self._rezept_ids(neu=True)
             neu = await rezepte_importieren(api, self.fb, vorhanden, ids, eigene)
+            self._rezept_ids_am = None  # nach dem Import beim nächsten Bedarf frisch lesen
             if self.entry.options.get(CONF_COOKIDOO_AUFRAEUMEN, True) and len(ids) >= 10:  # Schutz vor leeren Antworten
                 entfernt = await aufraeumen(self.fb, {f"ck-{i}" for i in ids} | {f"ckc-{d.id}" for d in eigene})
                 if entfernt:
