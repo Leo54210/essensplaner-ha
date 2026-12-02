@@ -25,6 +25,7 @@ STATS_URL = "https://essensplaner-9d16e.web.app/stats.json"
 HA_REPO = "Leo54210/essensplaner-ha"
 PACIFIC = ZoneInfo("America/Los_Angeles")  # Google setzt das Firestore-Tageskontingent um Mitternacht Pazifikzeit zurück
 FREI_LESEN, FREI_SCHREIBEN, FREI_LOESCHEN = 50_000, 20_000, 20_000
+KOSTEN_DATASET = "abrechnung"  # BigQuery-Dataset mit dem Abrechnungsexport (Standardnutzungskosten)
 SPRACHE = {".py": "Python", ".js": "JavaScript", ".json": "JSON", ".yaml": "YAML"}
 HELFER = ("input_boolean", "input_number", "input_select", "input_text", "input_datetime", "input_button", "counter", "timer", "schedule")
 
@@ -40,7 +41,7 @@ def _jwt(sa: dict) -> str:
 
     jetzt = int(time.time())
     kopf = _b64(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
-    inhalt = _b64(json.dumps({"iss": sa["client_email"], "scope": "https://www.googleapis.com/auth/monitoring.read",
+    inhalt = _b64(json.dumps({"iss": sa["client_email"], "scope": "https://www.googleapis.com/auth/monitoring.read https://www.googleapis.com/auth/bigquery",
                               "aud": "https://oauth2.googleapis.com/token", "iat": jetzt, "exp": jetzt + 3600}).encode())
     schluessel = serialization.load_pem_private_key(sa["private_key"].encode(), None)
     signatur = schluessel.sign(f"{kopf}.{inhalt}".encode(), padding.PKCS1v15(), hashes.SHA256())
@@ -110,6 +111,7 @@ class VibeKoordinator(DataUpdateCoordinator[dict]):
         super().__init__(hass, _LOGGER, config_entry=entry, name="Essensplaner Vibe", update_interval=timedelta(minutes=15))
         self.entry, self.fb, self.session = entry, fb, session
         self._langsam_am = 0.0
+        self._kosten_am = 0.0
         self._token: tuple[str, float] | None = None
         self.daten: dict[str, Any] = {}
 
@@ -123,6 +125,13 @@ class VibeKoordinator(DataUpdateCoordinator[dict]):
                     await teil()
                 except Exception as err:  # noqa: BLE001
                     _LOGGER.debug("Vibe-Statistik %s fehlgeschlagen: %s", teil.__name__, err)
+        if jetzt - self._kosten_am > 3 * 3600 or "kosten" not in self.daten:
+            self._kosten_am = jetzt
+            try:
+                await self._kosten()
+            except Exception as err:  # noqa: BLE001
+                self.daten["kosten"] = {"fehler": str(err)[:200]}
+                _LOGGER.info("Google-Kosten nicht lesbar: %s", err)
         try:
             await self._kontingent()
         except Exception as err:  # noqa: BLE001
@@ -278,4 +287,61 @@ class VibeKoordinator(DataUpdateCoordinator[dict]):
             "lesen": {"heute": lesen.get(heute, 0), "frei": FREI_LESEN, "tage": lesen},
             "schreiben": {"heute": schreiben.get(heute, 0), "frei": FREI_SCHREIBEN, "tage": schreiben},
             "loeschen": {"heute": loeschen.get(heute, 0), "frei": FREI_LOESCHEN, "tage": loeschen},
+        }
+
+    # ------------------------------------------------------------------ Google-Kosten (Abrechnungsexport in BigQuery)
+    async def _kosten(self) -> None:
+        roh = (self.entry.options.get(CONF_MONITORING) or "").strip()
+        if not roh:
+            self.daten["kosten"] = {"fehler": "Kein Dienstkonto hinterlegt"}
+            return
+        sa = json.loads(roh)
+        projekt = sa["project_id"]
+        token = await self._zugang(sa)
+        sql = f"""
+            SELECT service.description AS dienst,
+                   FORMAT_DATE('%Y-%m-%d', DATE(usage_start_time, 'Europe/Berlin')) AS tag,
+                   invoice.month AS monat,
+                   SUM(cost) + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0)) AS betrag,
+                   ANY_VALUE(currency) AS waehrung
+            FROM `{projekt}.{KOSTEN_DATASET}.gcp_billing_export_v1_*`
+            WHERE usage_start_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 400 DAY)
+            GROUP BY dienst, tag, monat"""
+        async with self.session.post(f"https://bigquery.googleapis.com/bigquery/v2/projects/{projekt}/queries",
+                                     json={"query": sql, "useLegacySql": False, "location": "EU", "timeoutMs": 30000},
+                                     headers={"Authorization": f"Bearer {token}"}, timeout=aiohttp.ClientTimeout(total=45)) as r:
+            d = await r.json(content_type=None)
+            if r.status >= 400:
+                meldung = (d.get("error") or {}).get("message") or str(r.status)
+                if "Not found" in meldung or "does not match any table" in meldung:
+                    meldung = "Noch keine Abrechnungsdaten in BigQuery (der Export braucht nach dem Einrichten einige Stunden)."
+                raise RuntimeError(meldung)
+        zeilen = [[f.get("v") for f in z["f"]] for z in d.get("rows") or []]
+        heute = dt_util.now().date()
+        monat = heute.strftime("%Y%m")
+        vormonat = (heute.replace(day=1) - timedelta(days=1)).strftime("%Y%m")
+        gesamt = {"monat": 0.0, "vormonat": 0.0, "gesamt": 0.0}
+        dienste: dict[str, dict] = {}
+        tage: dict[str, float] = {}
+        gemini = {"monat": 0.0, "vormonat": 0.0, "gesamt": 0.0}
+        waehrung = "EUR"
+        for dienst, tag, m, betrag, w in zeilen:
+            b = float(betrag or 0)
+            waehrung = w or waehrung
+            ist_gemini = bool(re.search(r"gemini|generative", dienst or "", re.I))
+            e = dienste.setdefault(dienst or "?", {"monat": 0.0, "vormonat": 0.0, "gesamt": 0.0})
+            for ziel in (gesamt, e) + ((gemini,) if ist_gemini else ()):
+                ziel["gesamt"] += b
+                if m == monat:
+                    ziel["monat"] += b
+                elif m == vormonat:
+                    ziel["vormonat"] += b
+            if tag and tag >= (heute - timedelta(days=30)).isoformat():
+                tage[tag] = tage.get(tag, 0.0) + b
+        runden = lambda x: {k: round(v, 2) for k, v in x.items()}  # noqa: E731
+        self.daten["kosten"] = {
+            "waehrung": waehrung, **runden(gesamt), "gemini": runden(gemini),
+            "dienste": {k: runden(v) for k, v in sorted(dienste.items(), key=lambda kv: -kv[1]["gesamt"]) if round(v["gesamt"], 2)},
+            "tage": {k: round(v, 3) for k, v in sorted(tage.items())},
+            "stand": dt_util.now().isoformat(),
         }

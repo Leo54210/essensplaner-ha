@@ -127,6 +127,18 @@
       },
       "vibe_firestore_loeschen": {
         "name": "Firestore deletes today"
+      },
+      "vibe_kosten_monat": {
+        "name": "Google costs this month"
+      },
+      "vibe_kosten_vormonat": {
+        "name": "Google costs last month"
+      },
+      "vibe_kosten_gesamt": {
+        "name": "Google costs total"
+      },
+      "vibe_gemini_kosten_monat": {
+        "name": "Gemini costs this month"
       }
     }
   }
