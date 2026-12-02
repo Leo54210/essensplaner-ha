@@ -54,8 +54,10 @@ def _ki_entitaet(hass: HomeAssistant) -> str | None:
             return pref.gen_data_entity_id
     except Exception:  # noqa: BLE001
         pass
-    ids = sorted(s.entity_id for s in hass.states.async_all("ai_task") if s.state != "unavailable")
-    return ids[0] if ids else None
+    # Reine Bild-KIs (Bildmodell) nach hinten – die lesen Text schlechter
+    staende = [s for s in hass.states.async_all("ai_task") if s.state != "unavailable"]
+    staende.sort(key=lambda s: (bool(int(s.attributes.get("supported_features") or 0) & 4), s.entity_id))
+    return staende[0].entity_id if staende else None
 
 
 def _json_aus(text: Any) -> dict:

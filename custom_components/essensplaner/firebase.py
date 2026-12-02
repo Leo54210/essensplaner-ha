@@ -175,6 +175,14 @@ class Firebase:
         dl = (antwort.get("downloadTokens") or "").split(",")[0]
         return f"https://firebasestorage.googleapis.com/v0/b/{BUCKET}/o/{quote(pfad, safe='')}?alt=media&token={dl}"
 
+    async def datei_loeschen(self, pfad: str) -> None:
+        """Datei aus Firebase Storage löschen (fehlt sie schon, ist das in Ordnung)."""
+        token = await self._token()
+        url = f"https://firebasestorage.googleapis.com/v0/b/{BUCKET}/o/{quote(pfad, safe='')}"
+        async with self._session.delete(url, headers={"Authorization": f"Firebase {token}"}, timeout=aiohttp.ClientTimeout(total=20)) as r:
+            if r.status >= 400 and r.status != 404:
+                raise FirebaseFehler(f"Löschen: HTTP {r.status}")
+
     async def herunterladen(self, pfad: str) -> tuple[bytes, str]:
         """Datei aus Firebase Storage laden (Inhalt, MIME-Typ)."""
         token = await self._token()

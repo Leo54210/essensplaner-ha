@@ -20,6 +20,7 @@ from .const import (CONF_COOKIDOO_ABONNIERT, CONF_COOKIDOO_AUFRAEUMEN, CONF_COOK
 from .firebase import AnmeldeFehler, Firebase, FirebaseFehler, neue_id
 from .bild_tools import rand_entfernen, svg_raster, vollstaendig
 from .foto_import import rezept_aus_fotos
+from .bild_gen import zutat_bilder
 from .web_import import ImportFehler, bild_laden, rezept_laden
 from .lebensmittel import basis_menge, bereich_raten, namens_schluessel, zeile_lesen
 
@@ -338,6 +339,27 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._auftraege_laufen.add(a["id"])
                 self.entry.async_create_background_task(self.hass, self._auftrag(a), f"essensplaner_auftrag_{a['id']}")
 
+    async def _zutatbild_auftrag(self, a: dict, session) -> None:
+        """Bildvorschläge für eine Zutat erzeugen (nur auf Knopfdruck in der App – kostet Geld)."""
+        name = str(a.get("name") or "").strip()
+        if not name:
+            raise ImportFehler("Kein Zutatenname übergeben.")
+        bilder = await zutat_bilder(self.hass, session, name, int(a.get("anzahl") or 1))
+        vorschlaege = []
+        for i, b in enumerate(bilder):
+            pfad = f"zutatbilder/{a['id']}/vorschlag-{i + 1}.jpg"
+            vorschlaege.append({"pfad": pfad, "url": await self.fb.hochladen(pfad, b, "image/jpeg")})
+        if not await self.fb.lesen(f"auftraege/{a['id']}"):
+            # in der App abgebrochen – Vorschläge gleich wieder wegräumen
+            for v in vorschlaege:
+                try:
+                    await self.fb.datei_loeschen(v["pfad"])
+                except Exception:  # noqa: BLE001
+                    pass
+            return
+        await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "vorschlaege", "vorschlaege": vorschlaege}], zaehler=False)
+        _LOGGER.info("%d Bildvorschläge für „%s“ erzeugt", len(vorschlaege), name)
+
     async def _foto_auftrag(self, a: dict) -> None:
         """Rezept aus hochgeladenen Fotos per KI-Aufgabe lesen."""
         fotos = [f for f in (a.get("fotos") or []) if f.get("pfad")]
@@ -362,6 +384,9 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "laeuft"}], zaehler=False)
             if a.get("typ") == "foto-import":
                 await self._foto_auftrag(a)
+                return
+            if a.get("typ") == "zutatbild":
+                await self._zutatbild_auftrag(a, session)
                 return
             rezept = await rezept_laden(session, a.get("url", ""))
             rid = neue_id()
