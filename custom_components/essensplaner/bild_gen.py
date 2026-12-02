@@ -63,10 +63,24 @@ def _aufbereiten(inhalt: bytes) -> bytes:
     return aus.getvalue()
 
 
+def _bild_lesen(hass: HomeAssistant, media_id: str) -> bytes:
+    """Von ai_task gespeichertes Bild (media-source://ai_task/image/<datei>) lesen und danach löschen."""
+    datei = os.path.basename(media_id.rstrip("/"))
+    if not datei or "/image/" not in media_id:
+        raise ImportFehler(f"Unerwartete Bildadresse: {media_id[:120]}")
+    ordner = list((hass.config.media_dirs or {"local": hass.config.path("media")}).values())[0]
+    pfad = os.path.join(ordner, "ai_task", "image", datei)
+    with open(pfad, "rb") as f:
+        inhalt = f.read()
+    try:
+        os.remove(pfad)
+    except OSError:
+        pass
+    return inhalt
+
+
 async def zutat_bilder(hass: HomeAssistant, session, name: str, anzahl: int) -> list[bytes]:
     """Erzeugt bis zu `anzahl` Bildvorschläge (JPEG). Fehler einzelner Bilder werden übersprungen."""
-    from homeassistant.components import media_source  # noqa: PLC0415
-
     entitaet = bild_entitaet(hass)
     if not entitaet:
         raise ImportFehler("In Home Assistant ist keine Bild-KI eingerichtet (KI-Aufgabe mit Bildmodell, z. B. „Google AI Bilder“).")
@@ -117,8 +131,8 @@ async def zutat_bilder(hass: HomeAssistant, session, name: str, anzahl: int) -> 
                     await asyncio.sleep(pause)
                 try:
                     antwort = await hass.services.async_call("ai_task", "generate_image", aufruf, blocking=True, return_response=True)
-                    bild = await media_source.async_get_media_image(hass, antwort["media_source_id"])
-                    ergebnisse.append(await hass.async_add_executor_job(_aufbereiten, bild.content))
+                    inhalt = await hass.async_add_executor_job(_bild_lesen, hass, str(antwort.get("media_source_id") or ""))
+                    ergebnisse.append(await hass.async_add_executor_job(_aufbereiten, inhalt))
                     break
                 except Exception as err:  # noqa: BLE001
                     letzter_fehler = str(err)
