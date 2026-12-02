@@ -17,15 +17,18 @@ BILD_FEATURE = 4  # AITaskEntityFeature.GENERATE_IMAGE
 STIL_VORLAGEN = ("tomato.png", "garlic.png")
 SPOON = "https://img.spoonacular.com/ingredients_250x250/"
 
-ANWEISUNG = """Create a photorealistic product photo of ONE food ingredient for a recipe app icon.
-Ingredient (German name, interpret it as the typical item from a German supermarket): "{name}".
-Rules:
-- Show the ingredient itself. Sauces, liquids, spices, powders or spreads: show them in a small plain white bowl or glass. Never show packaging, brand logos, labels or any text.
+ANWEISUNG = """Create a photorealistic product photo of ONE item from a German supermarket shopping list, for an app icon.
+Item (German name): "{name}".
+{hinweis}Rules:
+- If it is food: show the food itself. Sauces, liquids, spices, powders or spreads go in a small plain white bowl or glass. No packaging.
+- If it is a household or non-food product (cleaning agent, toilet product, hygiene item, etc.): show a generic, unbranded version of the product. Never show it as food.
+- Never show brand logos, labels or any text.
 - Pure white background (#FFFFFF), soft even studio light, only a very subtle soft shadow.
-- Slightly elevated three-quarter view, centered, the food fills about 75 % of a square frame.
-- Crisp and appetizing, like a stock ingredient photo.
+- Slightly elevated three-quarter view, centered, the item fills about 75 % of a square frame.
+- Crisp and clean, like a stock product photo.
 {vorlage}{variante}"""
-VORLAGE = "- The attached images show OTHER ingredients. Match only their photographic style (lighting, angle, white background, scale). Do not draw those ingredients.\n"
+HINWEIS = "What the user means by it (German, follow this closely): \"{text}\"\n"
+VORLAGE = "- The attached images show OTHER items. Match only their photographic style (lighting, angle, white background, scale). Do not draw those ingredients.\n"
 VARIANTEN = ("", "- Variation: a slightly different arrangement.\n", "- Variation: a different angle.\n",
              "- Variation: a different portion or piece size.\n", "- Variation: a more top-down view.\n")
 
@@ -79,7 +82,7 @@ def _bild_lesen(hass: HomeAssistant, media_id: str) -> bytes:
     return inhalt
 
 
-async def zutat_bilder(hass: HomeAssistant, session, name: str, anzahl: int) -> list[bytes]:
+async def zutat_bilder(hass: HomeAssistant, session, name: str, anzahl: int, hinweis: str = "") -> list[bytes]:
     """Erzeugt bis zu `anzahl` Bildvorschläge (JPEG). Fehler einzelner Bilder werden übersprungen."""
     entitaet = bild_entitaet(hass)
     if not entitaet:
@@ -121,7 +124,7 @@ async def zutat_bilder(hass: HomeAssistant, session, name: str, anzahl: int) -> 
             aufruf = {
                 "task_name": "Essensplaner Zutatenbild",
                 "entity_id": entitaet,
-                "instructions": ANWEISUNG.format(name=name, vorlage=VORLAGE if vorlagen else "", variante=VARIANTEN[i % len(VARIANTEN)]),
+                "instructions": ANWEISUNG.format(name=name, hinweis=HINWEIS.format(text=hinweis.replace('"', "'")[:300]) if hinweis.strip() else "", vorlage=VORLAGE if vorlagen else "", variante=VARIANTEN[i % len(VARIANTEN)]),
             }
             if vorlagen:
                 aufruf["attachments"] = [{"media_content_id": f"media-source://media_source/{schluessel}/essensplaner-import/{n}",

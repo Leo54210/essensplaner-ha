@@ -344,7 +344,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         name = str(a.get("name") or "").strip()
         if not name:
             raise ImportFehler("Kein Zutatenname übergeben.")
-        bilder = await zutat_bilder(self.hass, session, name, int(a.get("anzahl") or 1))
+        bilder = await zutat_bilder(self.hass, session, name, int(a.get("anzahl") or 1), str(a.get("hinweis") or ""))
         vorschlaege = []
         for i, b in enumerate(bilder):
             pfad = f"zutatbilder/{a['id']}/vorschlag-{i + 1}.jpg"
