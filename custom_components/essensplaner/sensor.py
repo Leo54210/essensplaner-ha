@@ -5,13 +5,20 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .const import DOMAIN
 
 from .entity import EssensplanerEntitaet
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities([KochSchritt(entry.runtime_data, "aktiv"), KochSchritt(entry.runtime_data, "aktiv2")])
+    vibe = getattr(entry.runtime_data, "vibe", None)
+    if vibe:
+        async_add_entities([VibeSensor(vibe, *b) for b in VIBE])
 
 
 BEKANNT = {"id", "aktiv", "fertig", "rezeptId", "titel", "bild", "schritt", "anzahl", "portionen", "text", "naechster", "abschnitt",
@@ -71,3 +78,92 @@ class KochSchritt(EssensplanerEntitaet, SensorEntity):
             # alles Weitere, was die App künftig meldet, ohne neue HA-Version durchreichen
             **{f"app_{x}": v for x, v in k.items() if x not in BEKANNT},
         }
+
+
+# ---------------------------------------------------------------- KI-Vibe-Coding-Dashboard
+def _g(d: dict, *pfad, standard=None):
+    for p in pfad:
+        d = d.get(p) if isinstance(d, dict) else None
+        if d is None:
+            return standard
+    return d
+
+
+def _kont(art: str):
+    def wert(d):
+        return _g(d, "kontingent", art, "heute")
+
+    def attr(d):
+        k = d.get("kontingent") or {}
+        e = k.get(art) or {}
+        frei = e.get("frei") or 0
+        return {"kostenlos_pro_tag": frei, "prozent": round((e.get("heute") or 0) / frei * 100, 1) if frei else None,
+                "tage": e.get("tage") or {}, "kontingent_tag": k.get("heute"), "naechster_reset": k.get("naechster_reset"), "fehler": k.get("fehler")}
+    return wert, attr
+
+
+# (Schlüssel, Symbol, Einheit, Zustand, Attribute)
+VIBE = [
+    ("vibe_app_version", "mdi:cellphone-arrow-down", None, lambda d: _g(d, "app", "app", "version"),
+     lambda d: {"versionen": _g(d, "app", "app", "versionen"), "zeitleiste": (_g(d, "app", "zeitleiste") or [])[:60], "stand": _g(d, "app", "erzeugt")}),
+    ("vibe_integration_version", "mdi:home-assistant", None, lambda d: _g(d, "integration", "version"),
+     lambda d: {"versionen": _g(d, "app", "integration", "versionen"), "releases": _g(d, "github", "releases")}),
+    ("vibe_updates_heute", "mdi:rocket-launch", "Updates", lambda d: _g(d, "app", "updates_heute"), lambda d: {}),
+    ("vibe_updates_woche", "mdi:calendar-week", "Updates", lambda d: _g(d, "app", "updates_woche"), lambda d: {"gesamt": _g(d, "app", "updates_gesamt")}),
+    ("vibe_app_codezeilen", "mdi:code-braces", "Zeilen", lambda d: _g(d, "app", "app", "zeilen"),
+     lambda d: {"dateien": _g(d, "app", "app", "dateien"), "sprachen": _g(d, "app", "app", "sprachen")}),
+    ("vibe_integration_codezeilen", "mdi:language-python", "Zeilen", lambda d: _g(d, "integration", "zeilen"),
+     lambda d: {"dateien": _g(d, "integration", "dateien"), "sprachen": _g(d, "integration", "sprachen")}),
+    ("vibe_app_commits", "mdi:source-commit", "Commits", lambda d: _g(d, "app", "app", "commits"),
+     lambda d: {"letzter_commit": _g(d, "app", "app", "letzter_commit", "text"), "letzter_commit_am": _g(d, "app", "app", "letzter_commit", "am"),
+                "erster_commit_am": _g(d, "app", "app", "erster_commit"), "commits_pro_tag": _g(d, "app", "app", "commits_tage")}),
+    ("vibe_integration_commits", "mdi:source-commit", "Commits", lambda d: _g(d, "github", "commits"),
+     lambda d: {"letzter_commit": _g(d, "github", "letzter_commit", "text"), "letzter_commit_am": _g(d, "github", "letzter_commit", "am"), "releases": _g(d, "github", "releases")}),
+    ("vibe_dashboards", "mdi:view-dashboard", None, lambda d: _g(d, "dashboards", "anzahl"),
+     lambda d: {"karten": _g(d, "dashboards", "karten"), "liste": _g(d, "dashboards", "liste") or []}),
+    ("vibe_dashboard_zeilen", "mdi:format-list-numbered", "Zeilen", lambda d: _g(d, "dashboards", "zeilen"), lambda d: {}),
+    ("vibe_yaml_dateien", "mdi:file-code", "Dateien", lambda d: _g(d, "konfiguration", "yaml", "anzahl"),
+     lambda d: {"zeilen": _g(d, "konfiguration", "yaml", "zeilen"), "dateien": _g(d, "konfiguration", "yaml", "dateien") or [],
+                "entitaeten": _g(d, "konfiguration", "entitaeten"), "integrationen": _g(d, "konfiguration", "integrationen"), "szenen": _g(d, "konfiguration", "szenen")}),
+    ("vibe_automationen", "mdi:robot", None, lambda d: _g(d, "konfiguration", "automationen"), lambda d: {}),
+    ("vibe_skripte", "mdi:script-text", None, lambda d: _g(d, "konfiguration", "skripte"), lambda d: {}),
+    ("vibe_helfer", "mdi:toggle-switch", None, lambda d: _g(d, "konfiguration", "helfer"), lambda d: {}),
+    ("vibe_template_entitaeten", "mdi:code-json", None, lambda d: _g(d, "konfiguration", "templates"), lambda d: {}),
+    ("vibe_zutatbilder", "mdi:image-auto-adjust", "Bilder", lambda d: len(_g(d, "bilder", "eigene") or []), lambda d: {"bilder": (_g(d, "bilder", "eigene") or [])[:60]}),
+    ("vibe_verworfen", "mdi:image-remove", "Bilder", lambda d: len(_g(d, "bilder", "verworfen") or []), lambda d: {"bilder": (_g(d, "bilder", "verworfen") or [])[:60]}),
+    ("vibe_firestore_lesen", "mdi:database-eye", "Zugriffe", *_kont("lesen")),
+    ("vibe_firestore_schreiben", "mdi:database-edit", "Zugriffe", *_kont("schreiben")),
+    ("vibe_firestore_loeschen", "mdi:database-remove", "Zugriffe", *_kont("loeschen")),
+]
+
+
+class VibeSensor(CoordinatorEntity, SensorEntity):
+    """Kennzahl fürs KI-Vibe-Coding-Dashboard (eigenes Gerät „KI-Vibe-Coding“)."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, koordinator, schluessel, symbol, einheit, wert, attribute) -> None:
+        super().__init__(koordinator)
+        self._wert, self._attribute = wert, attribute
+        self._attr_unique_id = f"{koordinator.entry.entry_id}_{schluessel}"
+        self._attr_translation_key = schluessel
+        self._attr_icon = symbol
+        self._attr_native_unit_of_measurement = einheit
+        if einheit or schluessel in ("vibe_dashboards", "vibe_automationen", "vibe_skripte", "vibe_helfer", "vibe_template_entitaeten"):
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, f"{koordinator.entry.entry_id}_vibe")}, name="KI-Vibe-Coding",
+                                            manufacturer="Familie Franck & Claude", model="Vibe-Coding-Statistik", entry_type=DeviceEntryType.SERVICE)
+
+    @property
+    def native_value(self):
+        try:
+            return self._wert(self.coordinator.data or {})
+        except Exception:  # noqa: BLE001
+            return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        try:
+            return {k: v for k, v in self._attribute(self.coordinator.data or {}).items() if v is not None}
+        except Exception:  # noqa: BLE001
+            return {}

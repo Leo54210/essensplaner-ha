@@ -38,9 +38,16 @@
           "cookidoo_kalender": "Cookidoo meal plan",
           "cookidoo_rezepte": "Import saved Cookidoo recipes",
           "cookidoo_abonniert": "Also import subscribed collections",
-          "cookidoo_aufraeumen": "Remove recipes no longer saved (untouched only)"
+          "cookidoo_aufraeumen": "Remove recipes no longer saved (untouched only)",
+          "monitoring_dienstkonto": "Google service account for the vibe coding dashboard (JSON key, optional)"
+        },
+        "data_description": {
+          "monitoring_dienstkonto": "Contents of the JSON key of a service account with the Monitoring Viewer role. Lets the dashboard show Firestore operations per day."
         }
       }
+    },
+    "error": {
+      "dienstkonto_ungueltig": "Not a valid service account key (JSON with client_email, private_key and project_id)."
     }
   },
   "entity": {
@@ -60,6 +67,66 @@
       },
       "kochschritt_2": {
         "name": "Cooking step 2"
+      },
+      "vibe_app_version": {
+        "name": "App version"
+      },
+      "vibe_integration_version": {
+        "name": "Integration version"
+      },
+      "vibe_app_codezeilen": {
+        "name": "App lines of code"
+      },
+      "vibe_integration_codezeilen": {
+        "name": "Integration lines of code"
+      },
+      "vibe_app_commits": {
+        "name": "App commits"
+      },
+      "vibe_integration_commits": {
+        "name": "Integration commits"
+      },
+      "vibe_updates_heute": {
+        "name": "Updates today"
+      },
+      "vibe_updates_woche": {
+        "name": "Updates this week"
+      },
+      "vibe_dashboards": {
+        "name": "Dashboards"
+      },
+      "vibe_dashboard_zeilen": {
+        "name": "Dashboard lines"
+      },
+      "vibe_yaml_dateien": {
+        "name": "YAML files"
+      },
+      "vibe_automationen": {
+        "name": "Automations"
+      },
+      "vibe_skripte": {
+        "name": "Scripts"
+      },
+      "vibe_helfer": {
+        "name": "Helpers"
+      },
+      "vibe_template_entitaeten": {
+        "name": "Template entities"
+      },
+      "vibe_zutatbilder": {
+        "name": "Gemini images"
+      },
+      "vibe_verworfen": {
+        "name": "Discarded Gemini images"
+      },
+      "vibe_firestore_lesen": {
+        "name": "Firestore reads today"
+      },
+      "vibe_firestore_schreiben": {
+        "name": "Firestore writes today"
+      },
+      "vibe_firestore_loeschen": {
+        "name": "Firestore deletes today"
       }
     }
   }

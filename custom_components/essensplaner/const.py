@@ -23,3 +23,4 @@ CONF_COOKIDOO_REZEPTE = "cookidoo_rezepte"
 COOKIDOO_REZEPTE_ALLE = timedelta(hours=12)
 CONF_COOKIDOO_ABONNIERT = "cookidoo_abonniert"
 CONF_COOKIDOO_AUFRAEUMEN = "cookidoo_aufraeumen"
+CONF_MONITORING = "monitoring_dienstkonto"  # JSON-Schlüssel eines Google-Dienstkontos mit Rolle „Monitoring-Betrachter“

@@ -10,6 +10,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .const import CONF_REFRESH
 from .coordinator import EssensplanerKoordinator
 from .firebase import AnmeldeFehler, Firebase
+from .vibe import VibeKoordinator
 
 PLATTFORMEN = [Platform.TODO, Platform.CALENDAR, Platform.SENSOR]
 
@@ -24,6 +25,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EssensplanerEintrag) -> 
     except AnmeldeFehler as err:
         raise ConfigEntryAuthFailed(str(err)) from err
     entry.runtime_data = koordinator
+    # Statistik fürs KI-Vibe-Coding-Dashboard (Fehler hier dürfen den Essensplaner nicht aufhalten)
+    koordinator.vibe = VibeKoordinator(hass, entry, fb, async_get_clientsession(hass))
+    entry.async_create_background_task(hass, koordinator.vibe.async_refresh(), "essensplaner_vibe_start")
     await hass.config_entries.async_forward_entry_setups(entry, PLATTFORMEN)
     entry.async_on_unload(entry.add_update_listener(_optionen_geaendert))
     entry.async_create_background_task(hass, koordinator.fotos_nacharbeiten(), "essensplaner_fotos_nacharbeiten")
