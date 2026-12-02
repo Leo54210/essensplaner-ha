@@ -188,7 +188,7 @@ EssensplanerKochCard.css = `
 ha-card { overflow: hidden; }
 .besuch { display: grid; grid-template-columns: 200px 1fr 220px; gap: 22px; padding: 20px; align-items: center; }
 .besuch-foto { width: 200px; height: 200px; border-radius: 22px; background: var(--gr-h) center/cover; display: grid; place-items: center; color: var(--gr); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
-.besuch-foto ha-icon { --mdc-icon-size: 48px; }
+.besuch-foto ha-icon { --mdc-icon-size: 48px; --ha-icon-size: 48px; }
 .besuch-text { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .besuch-frage { font-size: 24px; line-height: 1.3; font-weight: 600; color: var(--primary-text-color); }
 .besuch-frage b { font-weight: 800; color: var(--gr-d); }
@@ -199,10 +199,10 @@ ha-card { overflow: hidden; }
 @media (max-width: 700px) { .besuch { grid-template-columns: 1fr; justify-items: center; text-align: center; } .besuch-text { align-items: center; } .besuch-qr { width: 220px; } }
 .kopf { display: flex; gap: 16px; padding: 16px 18px 4px; align-items: stretch; }
 .foto { flex: none; width: 280px; height: 280px; border-radius: 22px; background: var(--gr-h) center/cover; display: grid; place-items: center; color: var(--gr); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
-.foto ha-icon { --mdc-icon-size: 48px; }
+.foto ha-icon { --mdc-icon-size: 48px; --ha-icon-size: 48px; }
 .kopf-inhalt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .marke { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; letter-spacing: .3px; background: var(--gr-h); color: var(--gr-d); padding: 3px 10px 3px 6px; border-radius: 999px; }
-.marke ha-icon { --mdc-icon-size: 16px; }
+.marke ha-icon { --mdc-icon-size: 16px; --ha-icon-size: 16px; }
 .titel { font-size: 22px; font-weight: 800; line-height: 1.2; color: var(--primary-text-color); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .meta { display: flex; gap: 14px; font-size: 13px; color: var(--secondary-text-color); }
 .zeiten { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: auto; padding-top: 6px; }
@@ -220,7 +220,7 @@ ha-card { overflow: hidden; }
 @media (max-width: 700px) { .foto { width: 160px; height: 160px; } .titel { font-size: 20px; } .zeiten b { font-size: 16px; } }
 @media (max-width: 480px) { .foto { width: 110px; height: 110px; border-radius: 14px; } .titel { font-size: 19px; } .zeiten b { font-size: 15px; } }
 .meta span { display: inline-flex; align-items: center; gap: 4px; }
-.meta ha-icon { --mdc-icon-size: 16px; }
+.meta ha-icon { --mdc-icon-size: 16px; --ha-icon-size: 16px; }
 .fort { padding: 12px 18px 0; }
 .balken { height: 6px; border-radius: 999px; background: var(--gr-h); overflow: hidden; }
 .balken b { display: block; height: 100%; background: var(--gr); border-radius: 999px; transition: width .4s; }
@@ -236,7 +236,7 @@ ha-card { overflow: hidden; }
 .haupt { font-size: 20px; line-height: 1.45; color: var(--primary-text-color); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .chips span { display: inline-flex; align-items: center; gap: 5px; font-size: 14px; font-weight: 700; padding: 4px 10px; border-radius: 10px; }
-.chips ha-icon { --mdc-icon-size: 16px; }
+.chips ha-icon { --mdc-icon-size: 16px; --ha-icon-size: 16px; }
 .tm { background: var(--gr-h); color: var(--gr-d); border: 1px solid var(--gr-m); }
 .vorschlag { background: #fff3e0; color: #9a4f00; }
 .timer { display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 18px 4px; }
@@ -254,10 +254,10 @@ ha-card { overflow: hidden; }
 .danach ha-icon { color: var(--gr); flex: none; }
 .danach.letzte { background: var(--gr-h); color: var(--gr-d); }
 .link { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 12px 18px 16px; padding: 10px; border-radius: 12px; color: var(--gr-d); font-weight: 700; text-decoration: none; border: 1px solid var(--gr-m); font-size: 14px; }
-.link ha-icon { --mdc-icon-size: 16px; }
+.link ha-icon { --mdc-icon-size: 16px; --ha-icon-size: 16px; }
 .ruhe { display: flex; gap: 16px; align-items: center; padding: 18px; }
 .ruhe-ic { flex: none; width: 56px; height: 56px; border-radius: 16px; background: var(--gr-h); color: var(--gr); display: grid; place-items: center; }
-.ruhe-ic ha-icon { --mdc-icon-size: 30px; }
+.ruhe-ic ha-icon { --mdc-icon-size: 30px; --ha-icon-size: 30px; }
 .ruhe-titel { font-size: 13px; font-weight: 700; color: var(--gr-d); text-transform: uppercase; letter-spacing: .4px; }
 .ruhe-text { font-size: 18px; margin-top: 2px; color: var(--primary-text-color); }
 .leer { padding: 16px; }
@@ -271,7 +271,7 @@ ha-card { overflow: hidden; }
 .weitere { margin: 8px 18px 0; border-radius: 14px; background: var(--secondary-background-color, #f6f4ef); overflow: hidden; }
 .weitere summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 11px 14px; font-size: 14px; font-weight: 700; color: var(--gr-d); }
 .weitere summary::-webkit-details-marker { display: none; }
-.weitere summary ha-icon { --mdc-icon-size: 20px; transition: transform .2s; }
+.weitere summary ha-icon { --mdc-icon-size: 20px; --ha-icon-size: 20px; transition: transform .2s; }
 .weitere[open] summary ha-icon { transform: rotate(180deg); }
 .weitere ol { margin: 0; padding: 0 16px 12px 40px; color: var(--secondary-text-color); font-size: 14px; line-height: 1.5; }
 .weitere li { padding: 6px 0; border-top: 1px solid var(--divider-color, #e4e0d8); }
@@ -301,7 +301,7 @@ ha-card { overflow: hidden; }
 .hring-fg { fill: none; stroke: #fff; stroke-width: 10; stroke-linecap: round; stroke-dasharray: 339.3; transition: stroke-dashoffset 1s linear; }
 .held-text { min-width: 0; }
 .held-marke { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .6px; opacity: .95; }
-.held-marke ha-icon { --mdc-icon-size: 18px; animation: sand 2s ease-in-out infinite; }
+.held-marke ha-icon { --mdc-icon-size: 18px; --ha-icon-size: 18px; animation: sand 2s ease-in-out infinite; }
 @keyframes sand { 50% { transform: rotate(180deg); } }
 .held .zeit { font-size: 56px; font-weight: 900; color: #fff; line-height: 1; margin: 4px 0; letter-spacing: -1px; }
 .held-name { font-size: 16px; font-weight: 700; }
