@@ -22,7 +22,7 @@ from .bild_tools import rand_entfernen, svg_raster, vollstaendig
 from .foto_import import rezept_aus_fotos
 from .bild_gen import zutat_bilder
 from .web_import import ImportFehler, bild_laden, rezept_laden
-from .lebensmittel import basis_menge, bereich_raten, namens_schluessel, zeile_lesen
+from .lebensmittel import basis_menge, bereich_raten, gelernte_setzen, namens_schluessel, zeile_lesen
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -33,6 +33,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.fb = fb
         self.entry = entry
         self.einkauf: list[dict] = []
+        self.bereiche: list[dict] = []
         self.plan: list[dict] = []
         self._versionen: dict[str, Any] = {}
         self._runde = 0
@@ -98,6 +99,8 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._voll_am = jetzt
                 await self._neu_laden("einkauf")
                 await self._neu_laden("plan")
+                if await self._neu_laden("bereiche"):
+                    gelernte_setzen(self.bereiche)
             if self._option(CONF_COOKIDOO_TODO) and jetzt - self._ck_zeit >= timedelta(seconds=30):
                 self._ck_zeit = jetzt
                 if await self._cookidoo_einkauf():

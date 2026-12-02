@@ -21,10 +21,22 @@ _RE2 = re.compile(r"^(.+?)\s+([\d.,/½¼¾⅓⅔]+)\s*(" + "|".join(re.escape(e)
 _BRUECHE = [(0.25, "¼"), (0.5, "½"), (0.75, "¾"), (1 / 3, "⅓"), (2 / 3, "⅔")]
 
 
+# Vom Benutzer in der App festgelegte Bereiche (Firestore „bereiche“, Schlüssel = namens_schluessel)
+GELERNT: dict[str, str] = {}
+
+
+def gelernte_setzen(liste: list[dict]) -> None:
+    GELERNT.clear()
+    GELERNT.update({d["id"]: d["bereich"] for d in liste if d.get("id") and d.get("bereich")})
+
+
 def bereich_raten(name: str) -> str:
     n = (name or "").lower().strip()
     if not n:
         return "sonstiges"
+    gelernt = GELERNT.get(namens_schluessel(name))
+    if gelernt:
+        return gelernt
     worte = re.split(r"[^a-zäöüß]+", n)
     for bereich, woerter in STICHWORTE:
         for w in woerter:
