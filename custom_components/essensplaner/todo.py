@@ -1,6 +1,8 @@
 """Einkaufsliste der App als To-do-Liste in Home Assistant (in beide Richtungen)."""
 from __future__ import annotations
 
+import re
+
 from homeassistant.components.todo import TodoItem, TodoItemStatus, TodoListEntity, TodoListEntityFeature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -13,6 +15,20 @@ BEREICH_REIHE = list(BEREICHE)
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities([Einkaufsliste(entry.runtime_data)])
+
+
+TRENNER = re.compile(r"\s*(?:,|;|\bund\b|\bsowie\b|\bplus\b|\bnoch\b(?=\s))\s*", re.I)
+
+
+def artikel_trennen(text: str) -> list[str]:
+    """Mehrere Artikel in einem Satz auftrennen; Klammern bleiben zusammen."""
+    teile, tiefe, start = [], 0, 0
+    for i, z in enumerate(text):
+        tiefe += (z == "(") - (z == ")")
+    if tiefe or "(" in text:
+        return [text.strip()] if text.strip() else []
+    teile = [t.strip(" .") for t in TRENNER.split(text)]
+    return [t for t in teile if t] or ([text.strip()] if text.strip() else [])
 
 
 class Einkaufsliste(EssensplanerEntitaet, TodoListEntity):
@@ -45,7 +61,9 @@ class Einkaufsliste(EssensplanerEntitaet, TodoListEntity):
         return aus
 
     async def async_create_todo_item(self, item: TodoItem) -> None:
-        await self.coordinator.eintrag_hinzufuegen(item.summary or "")
+        # „Eier und Mehl“ / „Eier, Mehl und Zucker“ (z. B. per Sprache) → einzelne Artikel
+        for teil in artikel_trennen(item.summary or ""):
+            await self.coordinator.eintrag_hinzufuegen(teil)
         await self.coordinator.aktualisieren()
 
     async def async_update_todo_item(self, item: TodoItem) -> None:
