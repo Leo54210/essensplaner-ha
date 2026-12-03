@@ -23,11 +23,32 @@ BILD_QUELLEN = [f"https://storefront-prod.{land}.picnicinternational.com/static/
                 for land in ("de", "nl") for datei in ("small.png", "medium.png", "tile-small.webp")]
 
 
-def picnic_client(hass: HomeAssistant):
-    eintraege = [e for e in hass.config_entries.async_entries("picnic") if getattr(e, "runtime_data", None)]
+def picnic_konten(hass: HomeAssistant) -> list:
+    """Alle Picnic-Integrationen in Home Assistant (eine je Picnic-Konto)."""
+    return list(hass.config_entries.async_entries("picnic"))
+
+
+def picnic_client(hass: HomeAssistant, konto: str | None = None):
+    """Client des gewünschten Picnic-Kontos (Eintrags-ID); ohne Angabe oder wenn unbekannt das erste geladene."""
+    eintraege = [e for e in picnic_konten(hass) if getattr(e, "runtime_data", None)]
     if not eintraege:
         raise ImportFehler("Picnic ist in Home Assistant nicht eingerichtet (Einstellungen → Geräte & Dienste → Picnic).")
+    if konto:
+        passend = [e for e in eintraege if e.entry_id == konto]
+        if not passend:
+            if any(e.entry_id == konto for e in picnic_konten(hass)):
+                raise ImportFehler("Dein Picnic-Konto ist in Home Assistant gerade nicht angemeldet.")
+            _LOGGER.info("Picnic-Konto %s nicht gefunden – nehme das erste", konto)
+        else:
+            return passend[0].runtime_data.picnic_api_client
     return eintraege[0].runtime_data.picnic_api_client
+
+
+def picnic_vorname(client) -> str | None:
+    try:
+        return getattr(client.get_user(), "firstname", None)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _produkt(item: Any) -> dict:
@@ -145,15 +166,15 @@ def _suchen(client, text: str, anzahl: int = 30) -> list[dict]:
     return produkte[:anzahl]
 
 
-async def picnic_suchen(hass: HomeAssistant, text: str) -> list[dict]:
-    client = picnic_client(hass)
+async def picnic_suchen(hass: HomeAssistant, text: str, konto: str | None = None) -> list[dict]:
+    client = picnic_client(hass, konto)
     treffer = await hass.async_add_executor_job(_suchen, client, text)
     return await bilder_einbetten(hass, treffer)
 
 
-async def picnic_fuellen(hass: HomeAssistant, eintraege: list[dict], zuordnung: dict[str, dict]) -> list[dict]:
+async def picnic_fuellen(hass: HomeAssistant, eintraege: list[dict], zuordnung: dict[str, dict], konto: str | None = None) -> list[dict]:
     """Artikel in den Warenkorb legen. Gibt je Artikel das Ergebnis zurück."""
-    client = picnic_client(hass)
+    client = picnic_client(hass, konto)
     ergebnisse = []
     for e in eintraege:
         name = (e.get("name") or "").strip()
@@ -188,8 +209,8 @@ async def picnic_fuellen(hass: HomeAssistant, eintraege: list[dict], zuordnung: 
     return ergebnisse
 
 
-async def picnic_tauschen(hass: HomeAssistant, alt_id: str | None, neu_id: str) -> None:
-    client = picnic_client(hass)
+async def picnic_tauschen(hass: HomeAssistant, alt_id: str | None, neu_id: str, konto: str | None = None) -> None:
+    client = picnic_client(hass, konto)
     if alt_id:
         try:
             await hass.async_add_executor_job(client.remove_product, alt_id, 1)
@@ -212,12 +233,12 @@ def _anzahl_im_korb(korb: Any) -> dict[str, int]:
     return aus
 
 
-async def picnic_nachlegen(hass: HomeAssistant, produkte: list[dict]) -> int:
+async def picnic_nachlegen(hass: HomeAssistant, produkte: list[dict], konto: str | None = None) -> int:
     """Nach „Übernehmen“: Warenkorb auf die gewünschte Anzahl je Produkt bringen.
 
     „anzahl“ ist die Soll-Menge. Wir lesen den Warenkorb und legen nur die Differenz nach –
     so stimmt das Ergebnis auch, wenn vorher etwas schiefging oder doppelt ankam."""
-    client = picnic_client(hass)
+    client = picnic_client(hass, konto)
     ist = _anzahl_im_korb(await hass.async_add_executor_job(client.get_cart))
     n = 0
     for p in produkte:
@@ -235,9 +256,9 @@ async def picnic_nachlegen(hass: HomeAssistant, produkte: list[dict]) -> int:
     return n
 
 
-async def picnic_entfernen(hass: HomeAssistant, produkte: list[dict]) -> int:
+async def picnic_entfernen(hass: HomeAssistant, produkte: list[dict], konto: str | None = None) -> int:
     """Rückgängig: zuvor hineingelegte Produkte wieder aus dem Warenkorb nehmen."""
-    client = picnic_client(hass)
+    client = picnic_client(hass, konto)
     n = 0
     for p in produkte:
         if not p.get("id"):
