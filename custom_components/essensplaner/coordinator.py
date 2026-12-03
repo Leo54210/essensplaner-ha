@@ -1,6 +1,8 @@
 """Holt Einkaufsliste und Essensplan aus der App und gleicht Cookidoo ab."""
 from __future__ import annotations
 
+import asyncio
+
 import hashlib
 import logging
 from datetime import date, datetime, timedelta, timezone
@@ -33,6 +35,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=INTERVALL, config_entry=entry)
         self.fb = fb
         self.entry = entry
+        self._picnic_sperre = asyncio.Lock()  # Warenkorb-Aufträge nacheinander, nie gleichzeitig
         self.einkauf: list[dict] = []
         self.bereiche: list[dict] = []
         self.plan: list[dict] = []
@@ -355,7 +358,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._versionen.get("auftraege") == version:
             return
         self._versionen["auftraege"] = version
-        for a in await self.fb.liste("auftraege"):
+        for a in sorted(await self.fb.liste("auftraege"), key=lambda x: str(x.get("am") or "")):
             if a.get("status") == "neu" and a["id"] not in self._auftraege_laufen:
                 self._auftraege_laufen.add(a["id"])
                 self.entry.async_create_background_task(self.hass, self._auftrag(a), f"essensplaner_auftrag_{a['id']}")
@@ -446,7 +449,8 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self._zutatbild_auftrag(a, session)
                 return
             if a.get("typ") in ("picnic", "picnic-suche", "picnic-tausch", "picnic-entfernen", "picnic-nachlegen"):
-                await self._picnic_auftrag(a)
+                async with self._picnic_sperre:
+                    await self._picnic_auftrag(a)
                 return
             rezept = await rezept_laden(session, a.get("url", ""))
             rid = neue_id()

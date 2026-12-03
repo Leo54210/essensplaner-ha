@@ -177,19 +177,40 @@ async def picnic_tauschen(hass: HomeAssistant, alt_id: str | None, neu_id: str) 
     await hass.async_add_executor_job(client.add_product, neu_id, 1)
 
 
+def _anzahl_im_korb(korb: Any) -> dict[str, int]:
+    """Wie oft liegt welches Produkt im Warenkorb?"""
+    aus: dict[str, int] = {}
+    for zeile in getattr(korb, "items", None) or []:
+        for art in getattr(zeile, "items", None) or []:
+            pid = str(getattr(art, "id", "") or "")
+            if not pid:
+                continue
+            menge = next((d.quantity for d in getattr(art, "decorators", None) or []
+                          if getattr(d, "type", None) == "QUANTITY" and getattr(d, "quantity", None)), 1)
+            aus[pid] = aus.get(pid, 0) + int(menge)
+    return aus
+
+
 async def picnic_nachlegen(hass: HomeAssistant, produkte: list[dict]) -> int:
-    """Nach „Übernehmen“: zusätzliche Packungen in den Warenkorb legen."""
+    """Nach „Übernehmen“: Warenkorb auf die gewünschte Anzahl je Produkt bringen.
+
+    „anzahl“ ist die Soll-Menge. Wir lesen den Warenkorb und legen nur die Differenz nach –
+    so stimmt das Ergebnis auch, wenn vorher etwas schiefging oder doppelt ankam."""
     client = picnic_client(hass)
+    ist = _anzahl_im_korb(await hass.async_add_executor_job(client.get_cart))
     n = 0
     for p in produkte:
-        anzahl = int(p.get("anzahl") or 0)
-        if not p.get("id") or anzahl < 1:
+        pid, soll = str(p.get("id") or ""), int(p.get("anzahl") or 0)
+        fehlt = soll - ist.get(pid, 0)
+        if not pid or fehlt < 1:
             continue
         try:
-            await hass.async_add_executor_job(client.add_product, str(p["id"]), anzahl)
-            n += anzahl
+            await hass.async_add_executor_job(client.add_product, pid, fehlt)
+            n += fehlt
         except Exception as err:  # noqa: BLE001
-            _LOGGER.warning("Picnic: %d× %s nicht nachgelegt: %s", anzahl, p.get("id"), err)
+            _LOGGER.warning("Picnic: %d× %s nicht nachgelegt: %s", fehlt, pid, err)
+    _LOGGER.info("Picnic nachlegen: Soll %s, vorher %s", {str(p.get("id")): p.get("anzahl") for p in produkte},
+                 {str(p.get("id")): ist.get(str(p.get("id")), 0) for p in produkte})
     return n
 
 
