@@ -21,6 +21,7 @@ from .firebase import AnmeldeFehler, Firebase, FirebaseFehler, neue_id
 from .bild_tools import rand_entfernen, svg_raster, vollstaendig
 from .foto_import import rezept_aus_fotos
 from .bild_gen import zutat_bilder
+from .picnic import picnic_fuellen, picnic_suchen, picnic_tauschen
 from .web_import import ImportFehler, bild_laden, rezept_laden
 from .lebensmittel import basis_menge, bereich_raten, gelernte_setzen, ohne_optional, namens_schluessel, zeile_lesen
 
@@ -359,6 +360,32 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._auftraege_laufen.add(a["id"])
                 self.entry.async_create_background_task(self.hass, self._auftrag(a), f"essensplaner_auftrag_{a['id']}")
 
+    async def _picnic_auftrag(self, a: dict) -> None:
+        """Einkaufsliste → Picnic-Warenkorb, Produktsuche und Produkttausch (nie bestellen).
+        Zuordnung Artikel → Produkt in Firestore „picnic/<namensschluessel>“: {artikel, produktId, name, menge}."""
+        typ = a.get("typ")
+        if typ == "picnic-suche":
+            treffer = await picnic_suchen(self.hass, str(a.get("suche") or "").strip())
+            await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "treffer": treffer}], zaehler=False)
+            return
+        if typ == "picnic-tausch":
+            p = a.get("produkt") or {}
+            await picnic_tauschen(self.hass, a.get("altId"), p["id"])
+            if a.get("schluessel"):
+                await self.fb.schreiben("picnic", setzen=[{"id": a["schluessel"], "artikel": a.get("name"), "produktId": p["id"],
+                                                           "name": p.get("name"), "menge": p.get("menge")}], zaehler=False)
+            await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig"}], zaehler=False)
+            return
+        zuordnung = {d["id"]: {"id": d.get("produktId"), "name": d.get("name"), "menge": d.get("menge")}
+                     for d in await self.fb.liste("picnic") if d.get("produktId")}
+        ergebnisse = await picnic_fuellen(self.hass, a.get("eintraege") or [], zuordnung)
+        neu = [e for e in ergebnisse if e.get("neu_zugeordnet") and e.get("ok") and e.get("schluessel")]
+        if neu:
+            await self.fb.schreiben("picnic", setzen=[{"id": e["schluessel"], "artikel": e["name"], "produktId": e["produktId"],
+                                                       "name": e.get("produktName"), "menge": e.get("produktMenge")} for e in neu], zaehler=False)
+        await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "ergebnisse": ergebnisse}], zaehler=False)
+        _LOGGER.info("Picnic: %d von %d Artikeln in den Warenkorb gelegt", sum(1 for e in ergebnisse if e["ok"]), len(ergebnisse))
+
     async def _zutatbild_auftrag(self, a: dict, session) -> None:
         """Bildvorschläge für eine Zutat erzeugen (nur auf Knopfdruck in der App – kostet Geld)."""
         name = str(a.get("name") or "").strip()
@@ -407,6 +434,9 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 return
             if a.get("typ") == "zutatbild":
                 await self._zutatbild_auftrag(a, session)
+                return
+            if a.get("typ") in ("picnic", "picnic-suche", "picnic-tausch"):
+                await self._picnic_auftrag(a)
                 return
             rezept = await rezept_laden(session, a.get("url", ""))
             rid = neue_id()
