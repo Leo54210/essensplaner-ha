@@ -111,6 +111,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     await self._neu_laden("einkauf", erzwingen=True)
             await self._plan_nach_cookidoo()
             await self._besuch_spiegeln()
+            await self._picnic_status_melden()
             if self._option(CONF_COOKIDOO_KALENDER) and jetzt - self._plan_zeit >= timedelta(minutes=5):
                 self._plan_zeit = jetzt
                 if await self._cookidoo_plan():
@@ -363,6 +364,36 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._auftraege_laufen.add(a["id"])
                 self.entry.async_create_background_task(self.hass, self._auftrag(a), f"essensplaner_auftrag_{a['id']}")
 
+    async def _picnic_status_melden(self) -> None:
+        """Picnic-Anmeldestatus an die App melden (nur bei Änderung), damit sie zur Neuanmeldung auffordern kann.
+        Passwort und SMS-Code gibt man in Home Assistant ein – sie laufen nie über die App."""
+        from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
+
+        eintraege = self.hass.config_entries.async_entries("picnic")
+        if not eintraege:
+            status = "fehlt"
+        else:
+            e = eintraege[0]
+            reauth = any(e.async_get_active_flows(self.hass, {SOURCE_REAUTH}))
+            if reauth:
+                status = "abgemeldet"
+            elif e.state is ConfigEntryState.LOADED:
+                status = "ok"
+            else:
+                status = "nicht_bereit"
+        if status == getattr(self, "_picnic_status", None):
+            return
+        web = None
+        try:
+            from homeassistant.helpers.network import get_url
+            web = get_url(self.hass, prefer_external=True) + "/config/integrations/integration/picnic"
+        except Exception:  # noqa: BLE001
+            pass
+        await self.fb.schreiben("picnic", setzen=[{"id": "_status", "status": status, "web": web,
+                                                   "app": "homeassistant://navigate/config/integrations/integration/picnic"}], zaehler=False)
+        self._picnic_status = status
+        _LOGGER.info("Picnic-Status an die App gemeldet: %s", status)
+
     async def _picnic_auftrag(self, a: dict) -> None:
         """Einkaufsliste → Picnic-Warenkorb, Produktsuche und Produkttausch (nie bestellen).
         Zuordnung Artikel → Produkt in Firestore „picnic/<namensschluessel>“: {artikel, produktId, name, menge}."""
@@ -390,7 +421,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig"}], zaehler=False)
             return
         zuordnung = {d["id"]: {"id": d.get("produktId"), "name": d.get("name"), "menge": d.get("menge"), "bild": d.get("bild")}
-                     for d in await self.fb.liste("picnic") if d.get("produktId")}
+                     for d in await self.fb.liste("picnic") if d.get("produktId") and d["id"] != "_status"}
         ergebnisse = await picnic_fuellen(self.hass, a.get("eintraege") or [], zuordnung)
         neu = [e for e in ergebnisse if (e.get("neu_zugeordnet") or e.get("bild_neu")) and e.get("ok") and e.get("schluessel")]
         if neu:
