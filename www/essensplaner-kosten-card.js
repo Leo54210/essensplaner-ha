@@ -61,18 +61,18 @@ class EssensplanerKostenCard extends HTMLElement {
     const max = Math.max(0.01, ...daten.map((d) => d.gesamt));
     const summe = daten.reduce((s, d) => s + d.gesamt, 0);
     const summeGem = daten.reduce((s, d) => s + d.gemini, 0);
-    const B = Math.max(300, (this._breite || 600) - 32), H = 200, OBEN = 16, UNTEN = 22;
+    const B = Math.max(300, (this._breite || 600) - 32), H = 200, OBEN = 30, UNTEN = 22;
     const breite = B / Math.max(1, daten.length);
     const balken = daten.map((d, i) => {
       const x = i * breite + breite * 0.15, w = breite * 0.7;
       const hG = (d.gesamt / max) * (H - OBEN - UNTEN), hGem = (d.gemini / max) * (H - OBEN - UNTEN);
       const yG = H - UNTEN - hG;
-      const zeigeLabel = this._modus === "monat" || d.montag || i === daten.length - 1;
+      const zeigeLabel = this._modus === "monat" || d.montag || i === daten.length - 1 || d.gesamt > 0;
       return `<g><title>${d.lang}: ${euro(d.gesamt)}${d.gemini ? ` (Gemini ${euro(d.gemini)})` : ""}</title>
         <rect x="${x}" y="${yG}" width="${w}" height="${Math.max(0, hG - hGem)}" rx="2" class="rest"/>
         <rect x="${x}" y="${H - UNTEN - hGem}" width="${w}" height="${hGem}" rx="2" class="gemini"/>
-        ${this._modus === "monat" && d.gesamt ? `<text x="${x + w / 2}" y="${yG - 4}" class="wert">${d.gesamt.toFixed(2).replace(".", ",")}</text>` : ""}
-        ${zeigeLabel ? `<text x="${x + w / 2}" y="${H - 6}" class="achse">${d.label}</text>` : ""}</g>`;
+        ${d.gesamt ? `<text x="${x + w / 2}" y="${yG - 4}" class="wert">${d.gesamt.toFixed(2).replace(".", ",")} €</text>` : ""}
+        ${zeigeLabel ? `<text x="${x + w / 2}" y="${H - 6}" class="achse${d.gesamt ? " fett" : ""}">${d.label}</text>` : ""}</g>`;
     }).join("");
     const hinweis = a.fehler ? `<div class="hinweis">${a.fehler}</div>` : "";
     this.shadowRoot.innerHTML = `
@@ -90,7 +90,8 @@ class EssensplanerKostenCard extends HTMLElement {
         .rest { fill: var(--primary-color); opacity: .85; }
         .gemini { fill: #9c6ade; }
         .achse { font-size: 11px; fill: var(--secondary-text-color); text-anchor: middle; }
-        .wert { font-size: 11px; fill: var(--primary-text-color); text-anchor: middle; }
+        .wert { font-size: 11px; fill: var(--primary-text-color); text-anchor: middle; font-weight: 600; }
+        .fett { fill: var(--primary-text-color); font-weight: 600; }
         .linie { stroke: var(--divider-color); }
         .legende { display: flex; gap: 14px; font-size: 12px; color: var(--secondary-text-color); margin-top: 4px; }
         .legende i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
