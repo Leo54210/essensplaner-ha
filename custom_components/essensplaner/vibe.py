@@ -97,6 +97,31 @@ def _karten(knoten: Any) -> int:
     return 0
 
 
+ENTITAET = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
+
+
+def _sammeln(knoten: Any, typen: dict, entitaeten: set) -> None:
+    """Kartentypen und referenzierte Entitäten eines Dashboards zählen."""
+    if isinstance(knoten, dict):
+        t = knoten.get("type")
+        if isinstance(t, str) and "cards" not in knoten and "sections" not in knoten and t not in ("grid", "sections", "masonry", "panel", "sidebar"):
+            typen[t] = typen.get(t, 0) + 1
+        for k, v in knoten.items():
+            if k in ("entity", "entity_id") and isinstance(v, str) and ENTITAET.match(v):
+                entitaeten.add(v)
+            elif k == "entities" and isinstance(v, list):
+                for e in v:
+                    if isinstance(e, str) and ENTITAET.match(e):
+                        entitaeten.add(e)
+                    else:
+                        _sammeln(e, typen, entitaeten)
+            elif isinstance(v, (dict, list)):
+                _sammeln(v, typen, entitaeten)
+    elif isinstance(knoten, list):
+        for v in knoten:
+            _sammeln(v, typen, entitaeten)
+
+
 def _datum(text: str):
     try:
         return datetime.strptime(text, "%d.%m.%Y").date()
@@ -185,16 +210,30 @@ class VibeKoordinator(DataUpdateCoordinator[dict]):
         import yaml  # noqa: PLC0415
 
         daten = self.hass.data.get(LOVELACE_DATA)
+        speicher = self.hass.config.path(".storage")
         liste = []
         for url, dash in (daten.dashboards.items() if daten else []):
             try:
                 cfg = await dash.async_load(False)
             except Exception:  # noqa: BLE001 – leeres/automatisches Dashboard
                 continue
-            titel = (dash.config or {}).get("title") or cfg.get("title") or ("Übersicht" if url is None else url)
+            meta = dash.config or {}
+            titel = meta.get("title") or cfg.get("title") or ("Übersicht" if url is None else url)
             zeilen = (await self.hass.async_add_executor_job(lambda c=cfg: yaml.safe_dump(c, allow_unicode=True, sort_keys=False))).count("\n")
-            liste.append({"titel": titel, "pfad": url or "lovelace", "ansichten": len(cfg.get("views") or []),
-                          "karten": _karten(cfg.get("views") or []), "zeilen": zeilen})
+            typen: dict[str, int] = {}
+            entitaeten: set[str] = set()
+            _sammeln(cfg.get("views") or [], typen, entitaeten)
+            datei = os.path.join(speicher, "lovelace" if url is None else f"lovelace.{meta.get('id') or url.replace('-', '_')}")
+            geaendert = await self.hass.async_add_executor_job(lambda p=datei: os.path.getmtime(p) if os.path.exists(p) else None)
+            liste.append({
+                "titel": titel, "pfad": url or "lovelace", "icon": meta.get("icon") or "mdi:view-dashboard",
+                "ansichten": len(cfg.get("views") or []), "ansicht_namen": [v.get("title") or v.get("path") or "?" for v in cfg.get("views") or []][:40],
+                "karten": _karten(cfg.get("views") or []), "zeilen": zeilen, "entitaeten": len(entitaeten),
+                "eigene_karten": sum(n for t, n in typen.items() if t.startswith("custom:")),
+                "kartentypen": dict(sorted(typen.items(), key=lambda kv: -kv[1])[:8]),
+                "geaendert": datetime.fromtimestamp(geaendert, timezone.utc).isoformat() if geaendert else None,
+                "nur_admin": bool(meta.get("require_admin")),
+            })
         liste.sort(key=lambda d: d["zeilen"], reverse=True)
         self.daten["dashboards"] = {"anzahl": len(liste), "karten": sum(d["karten"] for d in liste),
                                     "zeilen": sum(d["zeilen"] for d in liste), "liste": liste}
