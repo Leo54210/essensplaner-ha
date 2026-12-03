@@ -356,6 +356,11 @@ class VibeKoordinator(DataUpdateCoordinator[dict]):
                     meldung = "Noch keine Abrechnungsdaten in BigQuery (der Export braucht nach dem Einrichten einige Stunden)."
                 raise RuntimeError(meldung)
         zeilen = [[f.get("v") for f in z["f"]] for z in d.get("rows") or []]
+        if not zeilen:
+            # Tabelle existiert, Google hat aber noch nichts geliefert (Erstbefüllung dauert Stunden bis Tage)
+            self.daten["kosten"] = {"fehler": "Der Abrechnungsexport ist eingerichtet, Google hat aber noch keine Kostendaten geliefert. "
+                                              "Die erste Befüllung kann bis zu 5 Tage dauern.", "stand": dt_util.now().isoformat()}
+            return
         heute = dt_util.now().date()
         monat = heute.strftime("%Y%m")
         vormonat = (heute.replace(day=1) - timedelta(days=1)).strftime("%Y%m")
