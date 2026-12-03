@@ -364,6 +364,25 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._auftraege_laufen.add(a["id"])
                 self.entry.async_create_background_task(self.hass, self._auftrag(a), f"essensplaner_auftrag_{a['id']}")
 
+    async def _details_merken(self, d: dict) -> None:
+        """Produktinformationen in „picnicprodukte/<id>“ ablegen (Zwischenspeicher für die App)."""
+        await self.fb.schreiben("picnicprodukte", setzen=[{**d, "id": d["id"], "am": datetime.now(timezone.utc)}], zaehler=False)
+        self._details_am = getattr(self, "_details_am", {})
+        self._details_am[d["id"]] = datetime.now(timezone.utc)
+
+    async def _details_vorladen(self, produkt_id: str | None, konto: str | None = None) -> None:
+        if not produkt_id:
+            return
+        am = getattr(self, "_details_am", {}).get(str(produkt_id))
+        if am and datetime.now(timezone.utc) - am < timedelta(days=7):
+            return
+        try:
+            d = await picnic_details(self.hass, str(produkt_id), konto)
+            if d:
+                await self._details_merken(d)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Picnic-Details für %s nicht geladen: %s", produkt_id, err)
+
     async def _picnic_status_melden(self) -> None:
         """Picnic-Anmeldestatus je Konto an die App melden (nur bei Änderung), damit sie zur Neuanmeldung auffordern kann.
         Passwort und SMS-Code gibt man in Home Assistant ein – sie laufen nie über die App."""
@@ -418,9 +437,14 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if vorschlaege:
                 await self.fb.schreiben("einkauf", aendern=[{"id": eid, "picnic": p} for eid, p in vorschlaege.items()])
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "anzahl": len(vorschlaege)}], zaehler=False)
+            # Produktinformationen gleich mit vorladen, damit sie beim Antippen sofort da sind
+            for p in vorschlaege.values():
+                await self._details_vorladen(p.get("id"), a.get("konto"))
             return
         if typ == "picnic-details":
             d = await picnic_details(self.hass, str(a.get("produktId") or ""), a.get("konto"))
+            if d:
+                await self._details_merken(d)
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig" if d else "fehler", "details": d,
                                                           "meldung": None if d else "Produkt bei Picnic nicht gefunden"}], zaehler=False)
             return

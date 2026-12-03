@@ -339,6 +339,64 @@ async def picnic_final(hass: HomeAssistant, produkte: list[dict], konto: str | N
     return ergebnisse
 
 
+_FARBE = re.compile(r"#\([^)]*\)")
+_BEKANNT = ("product-page-description", "product-page-highlights", "product-page-bundle-item", "category-button",
+            "product-details-page-root-main-container")
+_TITEL = {"ingredient": "Zutaten", "zutat": "Zutaten", "nutri": "Nährwerte", "naehr": "Nährwerte", "allerg": "Allergene",
+          "storage": "Aufbewahrung", "lager": "Aufbewahrung", "origin": "Herkunft", "herkunft": "Herkunft",
+          "usage": "Verwendung", "prepar": "Zubereitung", "manufactur": "Hersteller", "hersteller": "Hersteller",
+          "warning": "Warnhinweise", "info": "Weitere Informationen"}
+
+
+def _texte(knoten: Any, aus: list) -> None:
+    if isinstance(knoten, dict):
+        for k in ("markdown", "text"):
+            v = knoten.get(k)
+            if isinstance(v, str):
+                t = _FARBE.sub("", v).strip()
+                if t and t not in aus:
+                    aus.append(t)
+        for v in knoten.values():
+            _texte(v, aus)
+    elif isinstance(knoten, list):
+        for v in knoten:
+            _texte(v, aus)
+
+
+def _abschnitte(seite: Any, art: Any) -> list[dict]:
+    """Weitere Abschnitte der Produktseite (Zutaten, Nährwerte, Allergene …) einsammeln, soweit Picnic sie mitliefert.
+    Picnic liefert die Seite als Baum mit IDs; alles mit einer ID „product-page-…“, das wir nicht schon auswerten."""
+    if not isinstance(seite, dict):
+        return []
+    schon = {art.name, art.product_name, art.producer, art.unit_quantity, art.price_per_unit, art.description, *(art.highlights or [])}
+    gefunden: list[dict] = []
+    ids: list[str] = []
+
+    def suchen(n: Any) -> None:
+        if isinstance(n, dict):
+            nid = n.get("id")
+            if isinstance(nid, str) and nid.startswith("product-page-") and not nid.startswith(_BEKANNT):
+                ids.append(nid)
+                texte: list = []
+                _texte(n, texte)
+                texte = [t for t in texte if t not in schon]
+                if texte:
+                    titel = next((v for k, v in _TITEL.items() if k in nid.lower()), None) or texte[0][:40]
+                    if titel == texte[0][:40] and len(texte) > 1:
+                        texte = texte[1:]
+                    gefunden.append({"titel": titel, "text": "\n".join(texte)[:3000]})
+                return
+            for v in n.values():
+                suchen(v)
+        elif isinstance(n, list):
+            for v in n:
+                suchen(v)
+
+    suchen(seite)
+    _LOGGER.info("Picnic-Produktseite: Abschnitte %s", ids or "keine weiteren")
+    return gefunden[:12]
+
+
 def _details(client, produkt_id: str) -> dict | None:
     art = client.get_article(str(produkt_id))
     if art is None:
@@ -347,7 +405,8 @@ def _details(client, produkt_id: str) -> dict | None:
     return {"id": str(produkt_id), "name": art.name, "produkt": art.product_name, "marke": art.producer,
             "menge": art.unit_quantity, "grundpreis": art.price_per_unit, "preis": cent(art.price),
             "altpreis": cent(art.original_price), "beschreibung": art.description, "merkmale": list(art.highlights or []),
-            "mehrfachpack": bool(art.bundle_variant_ids), "_bild_id": art.image_id}
+            "mehrfachpack": bool(art.bundle_variant_ids), "_bild_id": art.image_id,
+            "abschnitte": _abschnitte(getattr(art, "raw", None), art)}
 
 
 async def picnic_details(hass: HomeAssistant, produkt_id: str, konto: str | None = None) -> dict | None:
