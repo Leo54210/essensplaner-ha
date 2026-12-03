@@ -23,7 +23,17 @@ class EssensplanerKostenCard extends HTMLElement {
   }
 
   getCardSize() { return 5; }
-  getGridOptions() { return { columns: 12, min_columns: 6, rows: 5 }; }
+  getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
+
+  connectedCallback() {
+    if (this._ro) return;
+    this._ro = new ResizeObserver(() => {
+      const b = Math.round(this.clientWidth || 0);
+      if (b && Math.abs(b - (this._breite || 0)) > 8) { this._breite = b; this._sig = null; if (this._attr) this._zeichnen(); }
+    });
+    this._ro.observe(this);
+  }
+  disconnectedCallback() { this._ro && this._ro.disconnect(); this._ro = null; }
 
   _reihe() {
     const a = this._attr || {};
@@ -51,7 +61,7 @@ class EssensplanerKostenCard extends HTMLElement {
     const max = Math.max(0.01, ...daten.map((d) => d.gesamt));
     const summe = daten.reduce((s, d) => s + d.gesamt, 0);
     const summeGem = daten.reduce((s, d) => s + d.gemini, 0);
-    const B = 600, H = 200, OBEN = 16, UNTEN = 22;
+    const B = Math.max(300, (this._breite || 600) - 32), H = 200, OBEN = 16, UNTEN = 22;
     const breite = B / Math.max(1, daten.length);
     const balken = daten.map((d, i) => {
       const x = i * breite + breite * 0.15, w = breite * 0.7;
@@ -67,6 +77,7 @@ class EssensplanerKostenCard extends HTMLElement {
     const hinweis = a.fehler ? `<div class="hinweis">${a.fehler}</div>` : "";
     this.shadowRoot.innerHTML = `
       <style>
+        :host { display: block; }
         ha-card { padding: 14px 16px 10px; }
         .kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
         .titel { font-size: 16px; font-weight: 500; }
@@ -75,7 +86,7 @@ class EssensplanerKostenCard extends HTMLElement {
         .umschalter button.an { background: var(--primary-color); color: var(--text-primary-color, #fff); }
         .summe { font-size: 13px; color: var(--secondary-text-color); margin-bottom: 4px; }
         .summe b { color: var(--primary-text-color); font-size: 15px; }
-        svg { width: 100%; height: auto; display: block; }
+        svg { width: 100%; height: 200px; display: block; }
         .rest { fill: var(--primary-color); opacity: .85; }
         .gemini { fill: #9c6ade; }
         .achse { font-size: 11px; fill: var(--secondary-text-color); text-anchor: middle; }
@@ -105,3 +116,175 @@ class EssensplanerKostenCard extends HTMLElement {
 customElements.define("essensplaner-kosten-card", EssensplanerKostenCard);
 window.customCards = window.customCards || [];
 window.customCards.push({ type: "essensplaner-kosten-card", name: "Essensplaner Kosten", description: "Google-Kosten pro Tag oder Monat" });
+
+
+// ------------------------------------------------------------------ Lesezugriffe mit Grenzlinie (freies Kontingent)
+// type: custom:essensplaner-zugriffe-card, entity: sensor.…_firestore_lesezugriffe_heute, grenze: 50000, stunden: 168
+const zahl = (x) => Math.round(x || 0).toLocaleString("de-DE");
+const TAGE = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+class EssensplanerZugriffeCard extends HTMLElement {
+  setConfig(config) {
+    if (!config.entity) throw new Error("entity fehlt");
+    this._config = { title: "Lesezugriffe (7 Tage)", grenze: 50000, grenze_text: "Kostenloses Kontingent", stunden: 168, ...config };
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this._punkte = null; this._geholt = 0;
+  }
+  set hass(hass) {
+    this._hass = hass;
+    const st = hass.states[this._config.entity];
+    const jetzt = Date.now();
+    if (st && this._punkte) {
+      const w = Number(st.state);
+      if (Number.isFinite(w)) { const l = this._punkte[this._punkte.length - 1]; if (!l || l[1] !== w) { this._punkte.push([jetzt, w]); this._zeichnen(); } }
+    }
+    if (jetzt - this._geholt > 300000) { this._geholt = jetzt; this._holen(); }
+  }
+  getCardSize() { return 5; }
+  getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
+  connectedCallback() {
+    if (this._ro) return;
+    this._ro = new ResizeObserver(() => { const b = Math.round(this.clientWidth || 0); if (b && Math.abs(b - (this._breite || 0)) > 8) { this._breite = b; this._zeichnen(); } });
+    this._ro.observe(this);
+  }
+  disconnectedCallback() { this._ro && this._ro.disconnect(); this._ro = null; }
+  async _holen() {
+    try {
+      const start = new Date(Date.now() - this._config.stunden * 3600000).toISOString();
+      const r = await this._hass.callWS({ type: "history/history_during_period", start_time: start, entity_ids: [this._config.entity], minimal_response: true, no_attributes: true });
+      const liste = (r && r[this._config.entity]) || [];
+      this._punkte = liste.map((x) => [(x.lu || x.lc) * 1000 || Date.parse(x.last_updated || x.last_changed), Number(x.s ?? x.state)]).filter((p) => Number.isFinite(p[1]) && Number.isFinite(p[0]));
+      this._fehler = null;
+    } catch (e) { this._fehler = String(e && e.message || e); }
+    this._zeichnen();
+  }
+  _zeichnen() {
+    if (!this.shadowRoot) return;
+    const c = this._config, pk = this._punkte || [];
+    const B = Math.max(300, (this._breite || 600) - 32), H = 220, L = 54, R = 8, O = 14, U = 22;
+    const ende = Date.now(), anfang = ende - c.stunden * 3600000;
+    const max = Math.max(c.grenze * 1.25, ...pk.map((p) => p[1])) * 1.05;
+    const x = (t) => L + ((t - anfang) / (ende - anfang)) * (B - L - R), y = (v) => O + (1 - v / max) * (H - O - U);
+    // Treppenkurve: Wert bleibt bis zur nächsten Änderung stehen
+    let d = "";
+    pk.forEach((p, i) => { const px = x(Math.max(p[0], anfang)), py = y(p[1]); d += i ? `H${px.toFixed(1)}V${py.toFixed(1)}` : `M${px.toFixed(1)} ${py.toFixed(1)}`; });
+    if (pk.length) d += `H${x(ende).toFixed(1)}`;
+    const schritt = max > 150000 ? 50000 : max > 60000 ? 20000 : 10000;
+    let raster = "";
+    for (let v = 0; v <= max; v += schritt) raster += `<line x1="${L}" x2="${B - R}" y1="${y(v)}" y2="${y(v)}" class="raster"/><text x="${L - 6}" y="${y(v) + 4}" class="achse" text-anchor="end">${zahl(v)}</text>`;
+    let tage = "";
+    const t0 = new Date(anfang); t0.setHours(24, 0, 0, 0);
+    for (let t = t0.getTime(); t < ende; t += 86400000) { const dt = new Date(t); tage += `<line x1="${x(t)}" x2="${x(t)}" y1="${O}" y2="${H - U}" class="raster"/><text x="${x(t) + 3}" y="${H - 6}" class="achse">${TAGE[dt.getDay()]} ${dt.getDate()}.</text>`; }
+    const gy = y(c.grenze);
+    const aktuell = pk.length ? pk[pk.length - 1][1] : null;
+    const ueber = aktuell != null && aktuell > c.grenze;
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: block; }
+        ha-card { padding: 14px 16px 10px; }
+        .kopf { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+        .titel { font-size: 16px; font-weight: 500; }
+        .wert { font-size: 13px; color: var(--secondary-text-color); } .wert b { font-size: 16px; color: ${ueber ? "#db4437" : "var(--primary-text-color)"}; }
+        svg { width: 100%; height: ${H}px; display: block; margin-top: 6px; }
+        .raster { stroke: var(--divider-color); stroke-width: 1; opacity: .6; }
+        .achse { font-size: 11px; fill: var(--secondary-text-color); }
+        .kurve { fill: none; stroke: var(--primary-color); stroke-width: 2; }
+        .flaeche { fill: var(--primary-color); opacity: .12; }
+        .grenze { stroke: #db4437; stroke-width: 2; stroke-dasharray: 6 4; }
+        .grenztext { font-size: 12px; font-weight: 600; fill: #db4437; paint-order: stroke; stroke: var(--card-background-color, var(--ha-card-background, #1c1c1c)); stroke-width: 4px; stroke-linejoin: round; }
+        .zeiger { stroke: var(--secondary-text-color); stroke-width: 1; }
+        .info { position: absolute; pointer-events: none; background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 6px; padding: 3px 7px; font-size: 12px; white-space: nowrap; display: none; }
+        .box { position: relative; }
+        .hinweis { font-size: 13px; color: var(--secondary-text-color); font-style: italic; }
+      </style>
+      <ha-card>
+        <div class="kopf"><span class="titel">${c.title}</span>${aktuell != null ? `<span class="wert">Aktueller Tag: <b>${zahl(aktuell)}</b></span>` : ""}</div>
+        ${this._fehler ? `<div class="hinweis">Verlauf nicht ladbar: ${this._fehler}</div>` : ""}
+        <div class="box">
+          <svg viewBox="0 0 ${B} ${H}" role="img" aria-label="${c.title}">
+            ${raster}${tage}
+            ${d ? `<path d="${d}V${y(0)}H${x(Math.max(pk[0][0], anfang))}Z" class="flaeche"/><path d="${d}" class="kurve"/>` : ""}
+            <line x1="${L}" x2="${B - R}" y1="${gy}" y2="${gy}" class="grenze"/>
+            <text x="${B - R - 4}" y="${gy - 6}" text-anchor="end" class="grenztext">${c.grenze_text} (${zahl(c.grenze)})</text>
+            <line class="zeiger" y1="${O}" y2="${H - U}" x1="-10" x2="-10"/>
+          </svg>
+          <div class="info"></div>
+        </div>
+        ${!pk.length && !this._fehler ? `<div class="hinweis">Lade Verlauf …</div>` : ""}
+      </ha-card>`;
+    const svg = this.shadowRoot.querySelector("svg"), info = this.shadowRoot.querySelector(".info"), zeiger = this.shadowRoot.querySelector(".zeiger");
+    const weg = () => { info.style.display = "none"; zeiger.setAttribute("x1", -10); zeiger.setAttribute("x2", -10); };
+    const zeigen = (ev) => {
+      const r = svg.getBoundingClientRect(); const sx = ((ev.clientX - r.left) / r.width) * B;
+      if (sx < L || !pk.length) return weg();
+      const t = anfang + ((sx - L) / (B - L - R)) * (ende - anfang);
+      let p = null; for (const q of pk) { if (q[0] <= t) p = q; else break; }
+      if (!p) return weg();
+      zeiger.setAttribute("x1", sx); zeiger.setAttribute("x2", sx);
+      const dt = new Date(t);
+      info.innerHTML = `${TAGE[dt.getDay()]} ${dt.getDate()}.${dt.getMonth() + 1}. ${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")} · <b>${zahl(p[1])}</b>`;
+      info.style.display = "block";
+      const px = (sx / B) * r.width; info.style.left = Math.min(r.width - info.offsetWidth, Math.max(0, px - info.offsetWidth / 2)) + "px"; info.style.top = "0px";
+    };
+    svg.addEventListener("pointermove", zeigen); svg.addEventListener("pointerdown", zeigen); svg.addEventListener("pointerleave", weg);
+  }
+}
+customElements.define("essensplaner-zugriffe-card", EssensplanerZugriffeCard);
+
+// ------------------------------------------------------------------ Zeitleiste der Änderungen, umschaltbar Web-App / HA-Integration
+// type: custom:essensplaner-zeitleiste-card, anzahl: 30 – liest stats.json der App (wird bei jedem Deploy erzeugt)
+const STATS_URL = "https://essensplaner-9d16e.web.app/stats.json";
+class EssensplanerZeitleisteCard extends HTMLElement {
+  setConfig(config) {
+    this._config = { title: "Änderungen", anzahl: 30, ...config };
+    this._art = config.art === "HA" ? "HA" : "App";
+    this._offen = new Set();
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+    this._zeichnen();
+  }
+  set hass(hass) { if (Date.now() - (this._geholt || 0) > 600000) { this._geholt = Date.now(); this._holen(); } }
+  getCardSize() { return 8; }
+  getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
+  async _holen() {
+    try { const r = await fetch(STATS_URL, { cache: "no-store" }); this._daten = (await r.json()).zeitleiste || []; this._fehler = null; }
+    catch (e) { this._fehler = "Zeitleiste nicht ladbar"; }
+    this._zeichnen();
+  }
+  _zeichnen() {
+    const esc = (t) => String(t || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const alle = this._daten || [], liste = alle.filter((e) => e.art === this._art);
+    const zahlApp = new Set(alle.filter((e) => e.art === "App").map((e) => e.v)).size, zahlHa = new Set(alle.filter((e) => e.art === "HA").map((e) => e.v)).size;
+    // nach Version gruppieren
+    const gruppen = []; for (const e of liste) { const g = gruppen[gruppen.length - 1]; if (g && g.v === e.v) g.punkte.push(e); else gruppen.push({ v: e.v, datum: e.datum, punkte: [e] }); }
+    const zeigen = gruppen.slice(0, this._config.anzahl);
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: block; }
+        ha-card { padding: 14px 16px 12px; }
+        .kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+        .titel { font-size: 16px; font-weight: 500; }
+        .umschalter { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 18px; overflow: hidden; }
+        .umschalter button { border: 0; background: none; color: var(--primary-text-color); padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+        .umschalter button.an { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+        .liste { max-height: 520px; overflow-y: auto; }
+        .version { display: grid; grid-template-columns: 62px 1fr; gap: 2px 10px; padding: 7px 0; border-top: 1px solid var(--divider-color); }
+        .version:first-child { border-top: 0; }
+        .v { font-weight: 600; font-size: 14px; } .datum { font-size: 11px; color: var(--secondary-text-color); }
+        .punkt { font-size: 14px; cursor: pointer; } .punkt + .punkt { margin-top: 3px; }
+        .text { font-size: 13px; color: var(--secondary-text-color); margin-top: 2px; }
+        .hinweis { font-size: 13px; color: var(--secondary-text-color); font-style: italic; }
+      </style>
+      <ha-card>
+        <div class="kopf"><span class="titel">${esc(this._config.title)}</span>
+          <span class="umschalter"><button data-a="App" class="${this._art === "App" ? "an" : ""}">📱 Web-App (${zahlApp})</button><button data-a="HA" class="${this._art === "HA" ? "an" : ""}">🏠 HA-Integration (${zahlHa})</button></span></div>
+        ${this._fehler ? `<div class="hinweis">${this._fehler}</div>` : !this._daten ? `<div class="hinweis">Lade …</div>` : !zeigen.length ? `<div class="hinweis">Noch keine Einträge.</div>` : ""}
+        <div class="liste">${zeigen.map((g) => `<div class="version"><div><div class="v">${esc(g.v)}</div><div class="datum">${esc(String(g.datum).slice(0, 6))}</div></div>
+          <div>${g.punkte.map((p, i) => { const k = g.v + "|" + i; return `<div class="punkt" data-k="${esc(k)}">${esc(p.titel)}${p.text && this._offen.has(k) ? `<div class="text">${esc(p.text)}</div>` : ""}</div>`; }).join("")}</div></div>`).join("")}</div>
+        ${this._daten ? `<div class="hinweis" style="margin-top:6px;font-style:normal;font-size:12px">Antippen zeigt Details.</div>` : ""}
+      </ha-card>`;
+    this.shadowRoot.querySelectorAll(".umschalter button").forEach((b) => b.addEventListener("click", () => { this._art = b.dataset.a; this._zeichnen(); }));
+    this.shadowRoot.querySelectorAll(".punkt").forEach((el) => el.addEventListener("click", () => { const k = el.dataset.k; this._offen.has(k) ? this._offen.delete(k) : this._offen.add(k); this._zeichnen(); }));
+  }
+}
+customElements.define("essensplaner-zeitleiste-card", EssensplanerZeitleisteCard);
+window.customCards.push({ type: "essensplaner-zugriffe-card", name: "Essensplaner Zugriffe", description: "Firestore-Lesezugriffe mit Kontingent-Linie" },
+  { type: "essensplaner-zeitleiste-card", name: "Essensplaner Zeitleiste", description: "Änderungen von Web-App und HA-Integration" });
