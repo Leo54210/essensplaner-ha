@@ -379,7 +379,10 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             d = await picnic_details(self.hass, str(produkt_id), konto)
             if d:
-                await self._details_merken(d)
+                try:
+                    await self._details_merken(d)
+                except Exception as err:  # noqa: BLE001 – Zwischenspeicher ist nur Komfort
+                    _LOGGER.warning("Picnic-Produktinfos nicht gespeichert: %s", err)
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Picnic-Details für %s nicht geladen: %s", produkt_id, err)
 

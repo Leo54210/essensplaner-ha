@@ -183,8 +183,11 @@ class VibeKoordinator(DataUpdateCoordinator[dict]):
     async def _integration(self) -> None:
         ordner = os.path.dirname(__file__)
         sprachen = await self.hass.async_add_executor_job(_code_zaehlen, ordner)
-        with open(os.path.join(ordner, "manifest.json"), encoding="utf-8") as f:
-            version = json.load(f).get("version")
+        def _version() -> str | None:
+            with open(os.path.join(ordner, "manifest.json"), encoding="utf-8") as f:
+                return json.load(f).get("version")
+
+        version = await self.hass.async_add_executor_job(_version)
         self.daten["integration"] = {"version": version, "sprachen": sprachen,
                                      "zeilen": sum(v["zeilen"] for v in sprachen.values()), "dateien": sum(v["dateien"] for v in sprachen.values())}
 
