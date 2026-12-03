@@ -21,7 +21,7 @@ from .firebase import AnmeldeFehler, Firebase, FirebaseFehler, neue_id
 from .bild_tools import rand_entfernen, svg_raster, vollstaendig
 from .foto_import import rezept_aus_fotos
 from .bild_gen import zutat_bilder
-from .picnic import picnic_entfernen, picnic_fuellen, picnic_suchen, picnic_tauschen
+from .picnic import picnic_entfernen, picnic_nachlegen, picnic_fuellen, picnic_suchen, picnic_tauschen
 from .web_import import ImportFehler, bild_laden, rezept_laden
 from .lebensmittel import basis_menge, bereich_raten, gelernte_setzen, ohne_optional, namens_schluessel, zeile_lesen
 
@@ -368,6 +368,11 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             treffer = await picnic_suchen(self.hass, str(a.get("suche") or "").strip())
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "treffer": treffer}], zaehler=False)
             return
+        if typ == "picnic-nachlegen":
+            n = await picnic_nachlegen(self.hass, a.get("produkte") or [])
+            await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "nachgelegt": n}], zaehler=False)
+            _LOGGER.info("Picnic: %d weitere Packungen in den Warenkorb gelegt", n)
+            return
         if typ == "picnic-entfernen":
             n = await picnic_entfernen(self.hass, a.get("produkte") or [])
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "entfernt": n}], zaehler=False)
@@ -440,7 +445,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if a.get("typ") == "zutatbild":
                 await self._zutatbild_auftrag(a, session)
                 return
-            if a.get("typ") in ("picnic", "picnic-suche", "picnic-tausch", "picnic-entfernen"):
+            if a.get("typ") in ("picnic", "picnic-suche", "picnic-tausch", "picnic-entfernen", "picnic-nachlegen"):
                 await self._picnic_auftrag(a)
                 return
             rezept = await rezept_laden(session, a.get("url", ""))

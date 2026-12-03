@@ -94,6 +94,19 @@ async def bilder_einbetten(hass: HomeAssistant, produkte: list[dict]) -> list[di
     return aus
 
 
+def _preis_im_korb(korb: Any, produkt_id: str) -> tuple[float | None, int | None]:
+    """Aktuellen Stückpreis (Euro) und Höchstmenge eines Produkts aus dem Warenkorb lesen."""
+    try:
+        for zeile in getattr(korb, "items", None) or []:
+            for art in getattr(zeile, "items", None) or []:
+                if str(getattr(art, "id", "")) == str(produkt_id):
+                    preis = getattr(art, "price", None)
+                    return (round(preis / 100, 2) if isinstance(preis, (int, float)) else None), getattr(art, "max_count", None)
+    except Exception:  # noqa: BLE001
+        pass
+    return None, None
+
+
 def _bild_id_suchen(client, text: str, produkt_id: str | None) -> str | None:
     """Für ältere Zuordnungen ohne Bild: Produkt per Suche wiederfinden und seine Bild-ID nehmen."""
     try:
@@ -142,9 +155,11 @@ async def picnic_fuellen(hass: HomeAssistant, eintraege: list[dict], zuordnung: 
             if not produkt or not produkt.get("id"):
                 aus["fehler"] = "nicht gefunden"
             else:
-                await hass.async_add_executor_job(client.add_product, produkt["id"], 1)
+                korb = await hass.async_add_executor_job(client.add_product, produkt["id"], 1)
+                preis, max_anzahl = _preis_im_korb(korb, produkt["id"])
                 aus.update(ok=True, produktId=produkt["id"], produktName=produkt.get("name"), produktMenge=produkt.get("menge"),
-                           produktBild=produkt.get("bild"))
+                           produktBild=produkt.get("bild"), produktPreis=preis if preis is not None else produkt.get("preis"),
+                           maxAnzahl=max_anzahl)
         except Exception as err:  # noqa: BLE001
             aus["fehler"] = str(err)[:120]
             _LOGGER.warning("Picnic: „%s“ nicht in den Warenkorb gelegt: %s", name, err)
@@ -160,6 +175,22 @@ async def picnic_tauschen(hass: HomeAssistant, alt_id: str | None, neu_id: str) 
         except Exception as err:  # noqa: BLE001
             _LOGGER.info("Picnic: altes Produkt %s nicht entfernt: %s", alt_id, err)
     await hass.async_add_executor_job(client.add_product, neu_id, 1)
+
+
+async def picnic_nachlegen(hass: HomeAssistant, produkte: list[dict]) -> int:
+    """Nach „Übernehmen“: zusätzliche Packungen in den Warenkorb legen."""
+    client = picnic_client(hass)
+    n = 0
+    for p in produkte:
+        anzahl = int(p.get("anzahl") or 0)
+        if not p.get("id") or anzahl < 1:
+            continue
+        try:
+            await hass.async_add_executor_job(client.add_product, str(p["id"]), anzahl)
+            n += anzahl
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Picnic: %d× %s nicht nachgelegt: %s", anzahl, p.get("id"), err)
+    return n
 
 
 async def picnic_entfernen(hass: HomeAssistant, produkte: list[dict]) -> int:
