@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from .web_import import ImportFehler
 
 _LOGGER = logging.getLogger(__name__)
+BILD_URL = "https://storefront-prod.nl.picnicinternational.com/static/images"
 
 
 def picnic_client(hass: HomeAssistant):
@@ -27,8 +28,10 @@ def _produkt(item: Any) -> dict:
     preis = getattr(item, "display_price", None)
     if isinstance(preis, (int, float)):
         preis = round(preis / 100, 2)
+    bild = getattr(item, "image_id", None)
     return {"id": str(getattr(item, "id", "")), "name": getattr(item, "name", "") or "",
-            "menge": getattr(item, "unit_quantity", "") or "", "preis": preis}
+            "menge": getattr(item, "unit_quantity", "") or "", "preis": preis,
+            "bild": f"{BILD_URL}/{bild}/small.png" if bild else None}
 
 
 def _suchen(client, text: str, anzahl: int = 8) -> list[dict]:
@@ -59,7 +62,8 @@ async def picnic_fuellen(hass: HomeAssistant, eintraege: list[dict], zuordnung: 
                 aus["fehler"] = "nicht gefunden"
             else:
                 await hass.async_add_executor_job(client.add_product, produkt["id"], 1)
-                aus.update(ok=True, produktId=produkt["id"], produktName=produkt.get("name"), produktMenge=produkt.get("menge"))
+                aus.update(ok=True, produktId=produkt["id"], produktName=produkt.get("name"), produktMenge=produkt.get("menge"),
+                           produktBild=produkt.get("bild"))
         except Exception as err:  # noqa: BLE001
             aus["fehler"] = str(err)[:120]
             _LOGGER.warning("Picnic: „%s“ nicht in den Warenkorb gelegt: %s", name, err)

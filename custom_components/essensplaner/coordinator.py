@@ -373,16 +373,16 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await picnic_tauschen(self.hass, a.get("altId"), p["id"])
             if a.get("schluessel"):
                 await self.fb.schreiben("picnic", setzen=[{"id": a["schluessel"], "artikel": a.get("name"), "produktId": p["id"],
-                                                           "name": p.get("name"), "menge": p.get("menge")}], zaehler=False)
+                                                           "name": p.get("name"), "menge": p.get("menge"), "bild": p.get("bild")}], zaehler=False)
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig"}], zaehler=False)
             return
-        zuordnung = {d["id"]: {"id": d.get("produktId"), "name": d.get("name"), "menge": d.get("menge")}
+        zuordnung = {d["id"]: {"id": d.get("produktId"), "name": d.get("name"), "menge": d.get("menge"), "bild": d.get("bild")}
                      for d in await self.fb.liste("picnic") if d.get("produktId")}
         ergebnisse = await picnic_fuellen(self.hass, a.get("eintraege") or [], zuordnung)
         neu = [e for e in ergebnisse if e.get("neu_zugeordnet") and e.get("ok") and e.get("schluessel")]
         if neu:
             await self.fb.schreiben("picnic", setzen=[{"id": e["schluessel"], "artikel": e["name"], "produktId": e["produktId"],
-                                                       "name": e.get("produktName"), "menge": e.get("produktMenge")} for e in neu], zaehler=False)
+                                                       "name": e.get("produktName"), "menge": e.get("produktMenge"), "bild": e.get("produktBild")} for e in neu], zaehler=False)
         await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "ergebnisse": ergebnisse}], zaehler=False)
         _LOGGER.info("Picnic: %d von %d Artikeln in den Warenkorb gelegt", sum(1 for e in ergebnisse if e["ok"]), len(ergebnisse))
 
