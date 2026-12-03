@@ -30,6 +30,17 @@ def gelernte_setzen(liste: list[dict]) -> None:
     GELERNT.update({d["id"]: d["bereich"] for d in liste if d.get("id") and d.get("bereich")})
 
 
+OPTIONAL_KLAMMER = re.compile(r"\(\s*(optional|nach belieben|nach wunsch|nach geschmack)\s*\)", re.I)
+OPTIONAL_WORT = re.compile(r"[,;]?\s*\b(optional|nach belieben|nach wunsch)\b\s*:?", re.I)
+
+
+def ohne_optional(name: str) -> str:
+    """„Kräuterbutter (optional)“ → „Kräuterbutter“ (für die Einkaufsliste)."""
+    n = OPTIONAL_WORT.sub(" ", OPTIONAL_KLAMMER.sub(" ", name or ""))
+    n = re.sub(r"\s+", " ", n).strip(" ,;")
+    return n or (name or "").strip()
+
+
 def bereich_raten(name: str) -> str:
     n = (name or "").lower().strip()
     if not n:

@@ -22,7 +22,7 @@ from .bild_tools import rand_entfernen, svg_raster, vollstaendig
 from .foto_import import rezept_aus_fotos
 from .bild_gen import zutat_bilder
 from .web_import import ImportFehler, bild_laden, rezept_laden
-from .lebensmittel import basis_menge, bereich_raten, gelernte_setzen, namens_schluessel, zeile_lesen
+from .lebensmittel import basis_menge, bereich_raten, gelernte_setzen, ohne_optional, namens_schluessel, zeile_lesen
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -137,6 +137,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def eintrag_hinzufuegen(self, text: str, quellen: list | None = None, extra: dict | None = None,
                                   zusammenfassen: bool = True) -> None:
         e = zeile_lesen(text)
+        e["name"] = ohne_optional(e["name"])
         menge, einheit = basis_menge(e["menge"], e["einheit"])
         schluessel = namens_schluessel(e["name"])
         if zusammenfassen:
