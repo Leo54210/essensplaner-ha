@@ -118,10 +118,31 @@ def _bild_id_suchen(client, text: str, produkt_id: str | None) -> str | None:
     return None
 
 
-def _suchen(client, text: str, anzahl: int = 8) -> list[dict]:
+def _alle_einheiten(knoten: Any, aus: dict) -> None:
+    """Alle „sellingUnit“-Einträge der Suchseite einsammeln – auch aus Kacheltypen, die die Bibliothek nicht kennt."""
+    if isinstance(knoten, dict):
+        su = knoten.get("sellingUnit")
+        if isinstance(su, dict) and su.get("id") and su.get("name") and su["id"] not in aus:
+            aus[su["id"]] = su
+        for v in knoten.values():
+            _alle_einheiten(v, aus)
+    elif isinstance(knoten, list):
+        for v in knoten:
+            _alle_einheiten(v, aus)
+
+
+def _suchen(client, text: str, anzahl: int = 30) -> list[dict]:
     ergebnis = client.search(text)
-    items = getattr(ergebnis, "items", None) or []
-    return [_produkt(i) for i in items if getattr(i, "name", None)][:anzahl]
+    items = [i for i in (getattr(ergebnis, "items", None) or []) if getattr(i, "name", None)]
+    gesehen = {str(i.id) for i in items}
+    weitere: dict = {}
+    _alle_einheiten(getattr(ergebnis, "raw", None), weitere)
+    produkte = [_produkt(i) for i in items]
+    for su in weitere.values():
+        if str(su["id"]) not in gesehen:
+            produkte.append(_produkt(type("Einheit", (), su)))
+    _LOGGER.info("Picnic-Suche „%s“: %d Treffer (Bibliothek %d)", text, len(produkte), len(items))
+    return produkte[:anzahl]
 
 
 async def picnic_suchen(hass: HomeAssistant, text: str) -> list[dict]:
