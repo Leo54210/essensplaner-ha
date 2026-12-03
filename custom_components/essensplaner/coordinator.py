@@ -23,7 +23,7 @@ from .firebase import AnmeldeFehler, Firebase, FirebaseFehler, neue_id
 from .bild_tools import rand_entfernen, svg_raster, vollstaendig
 from .foto_import import rezept_aus_fotos
 from .bild_gen import zutat_bilder
-from .picnic import picnic_final, picnic_vorschlagen, picnic_client, picnic_konten, picnic_vorname, picnic_entfernen, picnic_nachlegen, picnic_fuellen, picnic_suchen, picnic_tauschen
+from .picnic import picnic_details, picnic_final, picnic_vorschlagen, picnic_client, picnic_konten, picnic_vorname, picnic_entfernen, picnic_nachlegen, picnic_fuellen, picnic_suchen, picnic_tauschen
 from .web_import import ImportFehler, bild_laden, rezept_laden
 from .lebensmittel import basis_menge, bereich_raten, gelernte_setzen, ohne_optional, namens_schluessel, zeile_lesen
 
@@ -419,6 +419,11 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 await self.fb.schreiben("einkauf", aendern=[{"id": eid, "picnic": p} for eid, p in vorschlaege.items()])
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "anzahl": len(vorschlaege)}], zaehler=False)
             return
+        if typ == "picnic-details":
+            d = await picnic_details(self.hass, str(a.get("produktId") or ""), a.get("konto"))
+            await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig" if d else "fehler", "details": d,
+                                                          "meldung": None if d else "Produkt bei Picnic nicht gefunden"}], zaehler=False)
+            return
         if typ == "picnic-final":
             ergebnisse = await picnic_final(self.hass, a.get("produkte") or [], a.get("konto"))
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "ergebnisse": ergebnisse}], zaehler=False)
@@ -500,7 +505,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if a.get("typ") == "zutatbild":
                 await self._zutatbild_auftrag(a, session)
                 return
-            if a.get("typ") in ("picnic", "picnic-suche", "picnic-tausch", "picnic-entfernen", "picnic-nachlegen", "picnic-vorschlag", "picnic-final"):
+            if a.get("typ") in ("picnic", "picnic-suche", "picnic-tausch", "picnic-entfernen", "picnic-nachlegen", "picnic-vorschlag", "picnic-final", "picnic-details"):
                 async with self._picnic_sperre:
                     await self._picnic_auftrag(a)
                 return

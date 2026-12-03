@@ -62,7 +62,7 @@ def _produkt(item: Any) -> dict:
             "bild": f"{BILD_URL}/{bild}/small.png" if bild else None, "_bild_id": bild}
 
 
-def _klein_jpeg(daten: bytes) -> str | None:
+def _klein_jpeg(daten: bytes, groesse: int = 160) -> str | None:
     """Produktbild auf 160 px verkleinern (weißer Hintergrund) und als data-URL zurückgeben."""
     from PIL import Image  # in Home Assistant enthalten
 
@@ -71,7 +71,7 @@ def _klein_jpeg(daten: bytes) -> str | None:
         img = img.convert("RGBA")
         hg = Image.new("RGB", img.size, (255, 255, 255))
         hg.paste(img, mask=img.split()[3])
-        hg.thumbnail((160, 160))
+        hg.thumbnail((groesse, groesse))
         aus = io.BytesIO()
         hg.save(aus, "JPEG", quality=80)
         return "data:image/jpeg;base64," + base64.b64encode(aus.getvalue()).decode()
@@ -80,12 +80,13 @@ def _klein_jpeg(daten: bytes) -> str | None:
         return None
 
 
-async def _bild_laden(hass: HomeAssistant, bild_id: str | None) -> str | None:
+async def _bild_laden(hass: HomeAssistant, bild_id: str | None, groesse: int = 160) -> str | None:
     """Bild über Home Assistant holen – die App darf die Picnic-Bilder nicht direkt laden."""
     if not bild_id:
         return None
     sitzung = async_get_clientsession(hass)
-    for vorlage in BILD_QUELLEN:
+    quellen = sorted(BILD_QUELLEN, key=lambda v: "medium" not in v) if groesse > 160 else BILD_QUELLEN
+    for vorlage in quellen:
         url = vorlage.format(id=bild_id)
         try:
             async with sitzung.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"}) as r:
@@ -95,7 +96,7 @@ async def _bild_laden(hass: HomeAssistant, bild_id: str | None) -> str | None:
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Picnic-Bild %s: %s", url, err)
             continue
-        jpeg = await hass.async_add_executor_job(_klein_jpeg, daten)
+        jpeg = await hass.async_add_executor_job(_klein_jpeg, daten, groesse)
         if jpeg:
             return jpeg
     _LOGGER.info("Picnic-Bild %s nicht ladbar", bild_id)
@@ -336,3 +337,25 @@ async def picnic_final(hass: HomeAssistant, produkte: list[dict], konto: str | N
         ergebnisse.append(aus)
     _LOGGER.info("Picnic: %d von %d vorgemerkten Artikeln in den Warenkorb gelegt", sum(1 for e in ergebnisse if e["ok"]), len(ergebnisse))
     return ergebnisse
+
+
+def _details(client, produkt_id: str) -> dict | None:
+    art = client.get_article(str(produkt_id))
+    if art is None:
+        return None
+    cent = lambda x: round(x / 100, 2) if isinstance(x, (int, float)) else None  # noqa: E731
+    return {"id": str(produkt_id), "name": art.name, "produkt": art.product_name, "marke": art.producer,
+            "menge": art.unit_quantity, "grundpreis": art.price_per_unit, "preis": cent(art.price),
+            "altpreis": cent(art.original_price), "beschreibung": art.description, "merkmale": list(art.highlights or []),
+            "mehrfachpack": bool(art.bundle_variant_ids), "_bild_id": art.image_id}
+
+
+async def picnic_details(hass: HomeAssistant, produkt_id: str, konto: str | None = None) -> dict | None:
+    """Produktinformationen von Picnic (Name, Marke, Preis, Grundpreis, Beschreibung, Merkmale, großes Bild)."""
+    client = picnic_client(hass, konto)
+    d = await hass.async_add_executor_job(_details, client, produkt_id)
+    if not d:
+        return None
+    bild_id = d.pop("_bild_id", None)
+    d["bild"] = await _bild_laden(hass, bild_id, 360) if bild_id else None
+    return d
