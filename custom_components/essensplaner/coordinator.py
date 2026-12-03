@@ -379,7 +379,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         zuordnung = {d["id"]: {"id": d.get("produktId"), "name": d.get("name"), "menge": d.get("menge"), "bild": d.get("bild")}
                      for d in await self.fb.liste("picnic") if d.get("produktId")}
         ergebnisse = await picnic_fuellen(self.hass, a.get("eintraege") or [], zuordnung)
-        neu = [e for e in ergebnisse if e.get("neu_zugeordnet") and e.get("ok") and e.get("schluessel")]
+        neu = [e for e in ergebnisse if (e.get("neu_zugeordnet") or e.get("bild_neu")) and e.get("ok") and e.get("schluessel")]
         if neu:
             await self.fb.schreiben("picnic", setzen=[{"id": e["schluessel"], "artikel": e["name"], "produktId": e["produktId"],
                                                        "name": e.get("produktName"), "menge": e.get("produktMenge"), "bild": e.get("produktBild")} for e in neu], zaehler=False)

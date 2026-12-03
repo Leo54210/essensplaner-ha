@@ -5,15 +5,22 @@ merken wir uns in Firestore („picnic/<namensschluessel>“), damit beim nächs
 """
 from __future__ import annotations
 
+import asyncio
+import base64
+import io
 import logging
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .web_import import ImportFehler
 
 _LOGGER = logging.getLogger(__name__)
-BILD_URL = "https://storefront-prod.nl.picnicinternational.com/static/images"
+BILD_URL = "https://storefront-prod.de.picnicinternational.com/static/images"
+BILD_QUELLEN = [f"https://storefront-prod.{land}.picnicinternational.com/static/images/{{id}}/{datei}"
+                for land in ("de", "nl") for datei in ("small.png", "medium.png", "tile-small.webp")]
 
 
 def picnic_client(hass: HomeAssistant):
@@ -31,7 +38,59 @@ def _produkt(item: Any) -> dict:
     bild = getattr(item, "image_id", None)
     return {"id": str(getattr(item, "id", "")), "name": getattr(item, "name", "") or "",
             "menge": getattr(item, "unit_quantity", "") or "", "preis": preis,
-            "bild": f"{BILD_URL}/{bild}/small.png" if bild else None}
+            "bild": f"{BILD_URL}/{bild}/small.png" if bild else None, "_bild_id": bild}
+
+
+def _klein_jpeg(daten: bytes) -> str | None:
+    """Produktbild auf 160 px verkleinern (weißer Hintergrund) und als data-URL zurückgeben."""
+    from PIL import Image  # in Home Assistant enthalten
+
+    try:
+        img = Image.open(io.BytesIO(daten))
+        img = img.convert("RGBA")
+        hg = Image.new("RGB", img.size, (255, 255, 255))
+        hg.paste(img, mask=img.split()[3])
+        hg.thumbnail((160, 160))
+        aus = io.BytesIO()
+        hg.save(aus, "JPEG", quality=80)
+        return "data:image/jpeg;base64," + base64.b64encode(aus.getvalue()).decode()
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Picnic-Bild nicht lesbar: %s", err)
+        return None
+
+
+async def _bild_laden(hass: HomeAssistant, bild_id: str | None) -> str | None:
+    """Bild über Home Assistant holen – die App darf die Picnic-Bilder nicht direkt laden."""
+    if not bild_id:
+        return None
+    sitzung = async_get_clientsession(hass)
+    for vorlage in BILD_QUELLEN:
+        url = vorlage.format(id=bild_id)
+        try:
+            async with sitzung.get(url, timeout=10, headers={"User-Agent": "Mozilla/5.0"}) as r:
+                if r.status != 200:
+                    continue
+                daten = await r.read()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("Picnic-Bild %s: %s", url, err)
+            continue
+        jpeg = await hass.async_add_executor_job(_klein_jpeg, daten)
+        if jpeg:
+            return jpeg
+    _LOGGER.info("Picnic-Bild %s nicht ladbar", bild_id)
+    return None
+
+
+async def bilder_einbetten(hass: HomeAssistant, produkte: list[dict]) -> list[dict]:
+    """Bild-URL durch eingebettete Bilddaten ersetzen (wenn ladbar)."""
+    daten = await asyncio.gather(*(_bild_laden(hass, p.get("_bild_id")) for p in produkte))
+    aus = []
+    for p, d in zip(produkte, daten):
+        p = {k: v for k, v in p.items() if k != "_bild_id"}
+        if d:
+            p["bild"] = d
+        aus.append(p)
+    return aus
 
 
 def _suchen(client, text: str, anzahl: int = 8) -> list[dict]:
@@ -42,7 +101,8 @@ def _suchen(client, text: str, anzahl: int = 8) -> list[dict]:
 
 async def picnic_suchen(hass: HomeAssistant, text: str) -> list[dict]:
     client = picnic_client(hass)
-    return await hass.async_add_executor_job(_suchen, client, text)
+    treffer = await hass.async_add_executor_job(_suchen, client, text)
+    return await bilder_einbetten(hass, treffer)
 
 
 async def picnic_fuellen(hass: HomeAssistant, eintraege: list[dict], zuordnung: dict[str, dict]) -> list[dict]:
@@ -55,9 +115,15 @@ async def picnic_fuellen(hass: HomeAssistant, eintraege: list[dict], zuordnung: 
         try:
             produkt = zuordnung.get(aus["schluessel"])
             if not produkt:
-                treffer = await hass.async_add_executor_job(_suchen, client, name, 1)
+                treffer = await bilder_einbetten(hass, await hass.async_add_executor_job(_suchen, client, name, 1))
                 produkt = treffer[0] if treffer else None
                 aus["neu_zugeordnet"] = bool(produkt)
+            elif not str(produkt.get("bild") or "").startswith("data:"):
+                m = re.search(r"static/images/([0-9a-f]{16,})/", str(produkt.get("bild") or ""))
+                daten = await _bild_laden(hass, m.group(1)) if m else None
+                if daten:
+                    produkt = {**produkt, "bild": daten}
+                    aus["bild_neu"] = True
             if not produkt or not produkt.get("id"):
                 aus["fehler"] = "nicht gefunden"
             else:
