@@ -23,7 +23,7 @@ from .firebase import AnmeldeFehler, Firebase, FirebaseFehler, neue_id
 from .bild_tools import rand_entfernen, svg_raster, vollstaendig
 from .foto_import import rezept_aus_fotos
 from .bild_gen import zutat_bilder
-from .picnic import picnic_client, picnic_konten, picnic_vorname, picnic_entfernen, picnic_nachlegen, picnic_fuellen, picnic_suchen, picnic_tauschen
+from .picnic import picnic_final, picnic_vorschlagen, picnic_client, picnic_konten, picnic_vorname, picnic_entfernen, picnic_nachlegen, picnic_fuellen, picnic_suchen, picnic_tauschen
 from .web_import import ImportFehler, bild_laden, rezept_laden
 from .lebensmittel import basis_menge, bereich_raten, gelernte_setzen, ohne_optional, namens_schluessel, zeile_lesen
 
@@ -411,6 +411,18 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             treffer = await picnic_suchen(self.hass, str(a.get("suche") or "").strip(), a.get("konto"))
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "treffer": treffer}], zaehler=False)
             return
+        if typ == "picnic-vorschlag":
+            zuordnung = {d["id"]: {"id": d.get("produktId"), "name": d.get("name"), "menge": d.get("menge"), "bild": d.get("bild")}
+                         for d in await self.fb.liste("picnic") if d.get("produktId") and d["id"] != "_status"}
+            vorschlaege = await picnic_vorschlagen(self.hass, a.get("eintraege") or [], zuordnung, a.get("konto"))
+            if vorschlaege:
+                await self.fb.schreiben("einkauf", aendern=[{"id": eid, "picnic": p} for eid, p in vorschlaege.items()])
+            await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "anzahl": len(vorschlaege)}], zaehler=False)
+            return
+        if typ == "picnic-final":
+            ergebnisse = await picnic_final(self.hass, a.get("produkte") or [], a.get("konto"))
+            await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "ergebnisse": ergebnisse}], zaehler=False)
+            return
         if typ == "picnic-nachlegen":
             n = await picnic_nachlegen(self.hass, a.get("produkte") or [], a.get("konto"))
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig", "nachgelegt": n}], zaehler=False)
@@ -488,7 +500,7 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if a.get("typ") == "zutatbild":
                 await self._zutatbild_auftrag(a, session)
                 return
-            if a.get("typ") in ("picnic", "picnic-suche", "picnic-tausch", "picnic-entfernen", "picnic-nachlegen"):
+            if a.get("typ") in ("picnic", "picnic-suche", "picnic-tausch", "picnic-entfernen", "picnic-nachlegen", "picnic-vorschlag", "picnic-final"):
                 async with self._picnic_sperre:
                     await self._picnic_auftrag(a)
                 return

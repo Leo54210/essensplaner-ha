@@ -269,3 +269,70 @@ async def picnic_entfernen(hass: HomeAssistant, produkte: list[dict], konto: str
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Picnic: Produkt %s nicht entfernt: %s", p.get("id"), err)
     return n
+
+
+def _aktuell(client, name: str, produkt_id: str) -> dict | None:
+    """Gemerktes Produkt mit aktuellem Preis und Bild wiederfinden (per Suche nach seinem Namen)."""
+    try:
+        for i in getattr(client.search(name), "items", None) or []:
+            if str(getattr(i, "id", "")) == str(produkt_id):
+                return _produkt(i)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Picnic: %s nicht wiedergefunden: %s", name, err)
+    return None
+
+
+async def picnic_vorschlagen(hass: HomeAssistant, eintraege: list[dict], zuordnung: dict[str, dict],
+                             konto: str | None = None) -> dict[str, dict]:
+    """Für jeden Artikel ein Picnic-Produkt vormerken – es wird NICHTS in den Warenkorb gelegt.
+    Gemerkte Zuordnung zuerst, sonst der erste Suchtreffer. Ergebnis: {eintrags_id: produkt}."""
+    client = picnic_client(hass, konto)
+    aus: dict[str, dict] = {}
+    for e in eintraege:
+        name = (e.get("name") or "").strip()
+        if not name or not e.get("id"):
+            continue
+        try:
+            gemerkt = zuordnung.get(e.get("schluessel") or "")
+            produkt = None
+            if gemerkt and gemerkt.get("id"):
+                produkt = await hass.async_add_executor_job(_aktuell, client, gemerkt.get("name") or name, gemerkt["id"])
+                if not produkt:
+                    produkt = {"id": gemerkt["id"], "name": gemerkt.get("name"), "menge": gemerkt.get("menge"),
+                               "preis": None, "bild": gemerkt.get("bild")}
+                    m = re.search(r"static/images/([0-9a-f]{16,})/", str(produkt.get("bild") or ""))
+                    if m:
+                        produkt["_bild_id"] = m.group(1)
+            else:
+                treffer = await hass.async_add_executor_job(_suchen, client, name, 1)
+                produkt = treffer[0] if treffer else None
+            if produkt:
+                if not str(produkt.get("bild") or "").startswith("data:") and not produkt.get("_bild_id"):
+                    m = re.search(r"static/images/([0-9a-f]{16,})/", str(produkt.get("bild") or ""))
+                    produkt["_bild_id"] = m.group(1) if m else None
+                [produkt] = await bilder_einbetten(hass, [produkt])
+                aus[e["id"]] = produkt
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Picnic-Vorschlag für „%s“ fehlgeschlagen: %s", name, err)
+    _LOGGER.info("Picnic: %d von %d Artikeln vorgemerkt", len(aus), len(eintraege))
+    return aus
+
+
+async def picnic_final(hass: HomeAssistant, produkte: list[dict], konto: str | None = None) -> list[dict]:
+    """Die vorgemerkten Produkte jetzt wirklich in den Warenkorb legen (je mit ihrer Anzahl). Bestellt wird nie."""
+    client = picnic_client(hass, konto)
+    ergebnisse = []
+    for p in produkte:
+        aus = {"eid": p.get("eid"), "name": p.get("name"), "ok": False}
+        anzahl = max(1, int(p.get("anzahl") or 1))
+        try:
+            if not p.get("id"):
+                raise ValueError("kein Picnic-Produkt gewählt")
+            await hass.async_add_executor_job(client.add_product, str(p["id"]), anzahl)
+            aus.update(ok=True, anzahl=anzahl)
+        except Exception as err:  # noqa: BLE001
+            aus["fehler"] = str(err)[:120]
+            _LOGGER.warning("Picnic: „%s“ nicht in den Warenkorb gelegt: %s", p.get("name"), err)
+        ergebnisse.append(aus)
+    _LOGGER.info("Picnic: %d von %d vorgemerkten Artikeln in den Warenkorb gelegt", sum(1 for e in ergebnisse if e["ok"]), len(ergebnisse))
+    return ergebnisse
