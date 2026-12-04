@@ -104,7 +104,8 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._signal = signal
             if voll:
                 self._voll_am = jetzt
-                await self._neu_laden("einkauf")
+                if await self._neu_laden("einkauf"):
+                    self._picnic_infos_nachladen()
                 await self._neu_laden("plan")
                 if await self._neu_laden("bereiche"):
                     gelernte_setzen(self.bereiche)
@@ -368,6 +369,30 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._auftraege_laufen.add(a["id"])
                 self.entry.async_create_background_task(self.hass, self._auftrag(a), f"essensplaner_auftrag_{a['id']}")
 
+    def _picnic_infos_nachladen(self) -> None:
+        """Für alle offenen, vorgemerkten Picnic-Artikel die Produktinfos im Hintergrund vorladen,
+        damit sie in der App beim Antippen sofort da sind (auch für früher vorgemerkte Artikel)."""
+        frisch = getattr(self, "_details_am", {})
+        jetzt = datetime.now(timezone.utc)
+        ids = []
+        for e in self.einkauf or []:
+            pid = str(((e.get("picnic") or {}).get("id")) or "")
+            if pid and not e.get("erledigt") and pid not in ids and not (frisch.get(pid) and jetzt - frisch[pid] < timedelta(days=7)):
+                ids.append(pid)
+        if not ids or getattr(self, "_infos_laufen", False):
+            return
+
+        async def laden() -> None:
+            self._infos_laufen = True
+            try:
+                for pid in ids:
+                    async with self._picnic_sperre:
+                        await self._details_vorladen(pid)
+            finally:
+                self._infos_laufen = False
+
+        self.entry.async_create_background_task(self.hass, laden(), "essensplaner_picnic_infos")
+
     async def _details_merken(self, d: dict) -> None:
         """Produktinformationen in „picnicprodukte/<id>“ ablegen (Zwischenspeicher für die App)."""
         await self.fb.schreiben("picnicprodukte", setzen=[{**d, "id": d["id"], "am": datetime.now(timezone.utc)}], zaehler=False)
@@ -382,13 +407,14 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         try:
             d = await picnic_details(self.hass, str(produkt_id), konto)
-            if d:
-                try:
-                    await self._details_merken(d)
-                except Exception as err:  # noqa: BLE001 – Zwischenspeicher ist nur Komfort
-                    _LOGGER.warning("Picnic-Produktinfos nicht gespeichert: %s", err)
+            if not d:
+                raise ValueError("keine Produktinfos")
+            await self._details_merken(d)
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("Picnic-Details für %s nicht geladen: %s", produkt_id, err)
+            # nicht bei jeder Runde neu versuchen – frühestens in einer Stunde wieder
+            self._details_am = getattr(self, "_details_am", {})
+            self._details_am[str(produkt_id)] = datetime.now(timezone.utc) - timedelta(days=7) + timedelta(hours=1)
 
     async def _picnic_status_melden(self) -> None:
         """Picnic-Anmeldestatus je Konto an die App melden (nur bei Änderung), damit sie zur Neuanmeldung auffordern kann.
@@ -451,7 +477,10 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if typ == "picnic-details":
             d = await picnic_details(self.hass, str(a.get("produktId") or ""), a.get("konto"))
             if d:
-                await self._details_merken(d)
+                try:
+                    await self._details_merken(d)
+                except Exception as err:  # noqa: BLE001 – Zwischenspeicher ist nur Komfort
+                    _LOGGER.warning("Picnic-Produktinfos nicht gespeichert: %s", err)
             await self.fb.schreiben("auftraege", aendern=[{"id": a["id"], "status": "fertig" if d else "fehler", "details": d,
                                                           "meldung": None if d else "Produkt bei Picnic nicht gefunden"}], zaehler=False)
             return
