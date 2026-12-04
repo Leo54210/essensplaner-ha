@@ -98,6 +98,9 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # geändert hat – oder alle 5 Minuten zur Sicherheit (ältere App-Versionen) – werden die Einzelzähler gelesen.
             signal = ((await self.fb.lesen("meta/signal")) or {}).get("version", 0)
             voll = signal != self._signal or jetzt - self._voll_am >= timedelta(minutes=5)
+            if signal != self._signal:
+                # jemand benutzt gerade die App: auch nachts 15 Minuten lang schnell nachsehen
+                self._aktiv_bis = jetzt + timedelta(minutes=15)
             self._signal = signal
             if voll:
                 self._voll_am = jetzt
@@ -343,12 +346,13 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _LOGGER.info("Kochvorgang „%s“ nach 2 Stunden ohne Fortschritt automatisch beendet", k.get("titel"))
                 except Exception as err:  # noqa: BLE001
                     _LOGGER.debug("Kochvorgang nicht beendet: %s", err)
-        # während gekocht wird alle 2 Sekunden nachsehen, nachts (23–8 Uhr) nur alle 5 Minuten, sonst alle 10 Sekunden
+        # während gekocht wird alle 2 Sekunden nachsehen, nachts (23–8 Uhr) alle 60 Sekunden – nach einer
+        # Änderung aus der App aber 15 Minuten lang wie tagsüber –, sonst alle 10 Sekunden
         stunde = dt_util.now().hour
         if any(self.kocht(x) for x in self.SLOTS):
             self.update_interval = timedelta(seconds=2)
-        elif stunde >= 23 or stunde < 8:
-            self.update_interval = timedelta(minutes=5)
+        elif (stunde >= 23 or stunde < 8) and datetime.now(timezone.utc) >= getattr(self, "_aktiv_bis", datetime.min.replace(tzinfo=timezone.utc)):
+            self.update_interval = timedelta(seconds=60)
         else:
             self.update_interval = INTERVALL
 
