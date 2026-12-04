@@ -341,7 +341,8 @@ async def picnic_final(hass: HomeAssistant, produkte: list[dict], konto: str | N
 
 _FARBE = re.compile(r"#\([^)]*\)")
 _BEKANNT = ("product-page-description", "product-page-highlights", "product-page-bundle-item", "category-button",
-            "product-details-page-root-main-container")
+            "product-details-page-root-main-container", "product-page-header", "product-page-image-gallery",
+            "product-page-labels", "product-page-actions", "product-page-mood-images")
 _TITEL = {"ingredient": "Zutaten", "zutat": "Zutaten", "nutri": "Nährwerte", "naehr": "Nährwerte", "allerg": "Allergene",
           "storage": "Aufbewahrung", "lager": "Aufbewahrung", "origin": "Herkunft", "herkunft": "Herkunft",
           "usage": "Verwendung", "prepar": "Zubereitung", "manufactur": "Hersteller", "hersteller": "Hersteller",
