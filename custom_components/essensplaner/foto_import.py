@@ -39,6 +39,16 @@ Regeln:
     Beispiel: Zutat {"menge": 250, "einheit": "g", "name": "Mehl"} → Schritt: "{Mehl} und {Zucker} verrühren." (die App zeigt daraus "250 g Mehl").
   - Wird nur ein Teil verwendet, die Teilmenge in Klammern und den Namen dahinter: "{100 ml} Milch unterrühren, den Rest später zugeben."
   - Zutaten ohne Menge (Salz, Pfeffer) und Wörter wie "den Teig" ohne Klammern.
+- GESAMTMENGEN, DIE AUF MEHRERE SCHRITTE VERTEILT WERDEN – sehr wichtig, besonders bei Backmischungen:
+  Zutatenlisten wie "Nur noch hinzufügen: 250 g Butter, 4 Eier" nennen oft die GESAMTMENGE für das ganze Rezept, während die
+  Schritte Teilmengen verwenden (z. B. Teig: 100 g Butter und 1 Ei, Belag: 150 g Butter und 3 Eier).
+  Die Mengen in den Arbeitsschritten sind maßgeblich. Lies jeden Schritt genau und prüfe für jede Zutat, wie viel wo verwendet wird.
+  Wird eine Zutat in mehreren Teilen verwendet, trage sie als GETRENNTE Zutaten mit dem Verwendungszweck in Klammern ein, z. B.
+  {"menge": 100, "einheit": "g", "name": "Butter (Teig)"} und {"menge": 150, "einheit": "g", "name": "Butter (Belag)"},
+  und schreibe in den Schritten "{Butter (Teig)}" bzw. "{Butter (Belag)}". Die Teilmengen müssen zusammen die Gesamtmenge ergeben.
+  Schreibe NIE die Gesamtmenge in einen Schritt, der nur einen Teil verwendet.
+  Bei Backmischungen die Bestandteile der Packung ("Dies enthält die Packung") ebenfalls als Zutaten aufnehmen, z. B.
+  {"menge": 300, "einheit": "g", "name": "Backmischung für den Teig"}.
 - "portionen" und "zeitMin" (Gesamtzeit in Minuten) als Zahl oder null, wenn nicht erkennbar – nicht raten.
 - Höchstens 5 kurze Tags.
 - "gericht_foto": true, wenn eines der Fotos das fertige Gericht appetitlich zeigt.
@@ -89,6 +99,37 @@ def _zahl(x: Any) -> float | None:
         return None
 
 
+_ZAHL_TEIL = r"(\d+(?:[.,]\d+)?|½|¼|¾)"
+_BRUCH = {"½": 0.5, "¼": 0.25, "¾": 0.75}
+
+
+def _teilmengen_ausgleichen(zutaten: list[dict], schritte: list[dict]) -> None:
+    """Sicherheitsnetz gegen verteilte Gesamtmengen (z. B. 250 g Butter = 100 g Teig + 150 g Belag).
+    Wird eine Zutat in einem Schritt mit Teilmenge („{100 g} Butter“) und in einem anderen komplett („{Butter}“)
+    verwendet, ist „komplett“ in Wahrheit der Rest – sonst landet die Gesamtmenge doppelt im Rezept."""
+    for z in zutaten:
+        menge, name = z.get("menge"), z.get("name") or ""
+        if not isinstance(menge, (int, float)) or not name:
+            continue
+        einheit = z.get("einheit") or ""
+        teil_muster = re.compile(r"\{" + _ZAHL_TEIL + r"\s*" + re.escape(einheit) + r"\.?\}\s*" + re.escape(name), re.I)
+        voll_muster = re.compile(r"\{" + re.escape(name) + r"\}", re.I)
+        teile = []
+        for s in schritte:
+            for m in teil_muster.finditer(s["text"]):
+                teile.append(_BRUCH.get(m.group(1)) or float(m.group(1).replace(",", ".")))
+        voll = [s for s in schritte if voll_muster.search(s["text"])]
+        if not teile or len(voll) != 1:
+            continue
+        rest = round(menge - sum(teile), 3)
+        if rest <= 0:
+            continue
+        rest = int(rest) if rest == int(rest) else rest
+        text = f"{rest} {einheit}".strip()
+        voll[0]["text"] = voll_muster.sub(lambda _m: "{" + text + "} " + name, voll[0]["text"], count=1)
+        _LOGGER.info("Foto-Import: „%s“ – Restmenge %s statt Gesamtmenge %s %s eingesetzt", name, text, menge, einheit)
+
+
 def _rezept_aufbereiten(d: dict) -> dict:
     if d.get("fehler"):
         raise ImportFehler(f"Kein Rezept erkannt: {d['fehler']}")
@@ -123,6 +164,7 @@ def _rezept_aufbereiten(d: dict) -> dict:
         return inhalt
     for s in schritte:
         s["text"] = re.sub(r"\{([^{}\n]{1,60})\}", pruefen, s["text"])
+    _teilmengen_ausgleichen(zutaten, schritte)
     if not zutaten and not schritte:
         raise ImportFehler("Auf den Fotos wurde kein Rezept erkannt.")
     portionen = _zahl(d.get("portionen"))
