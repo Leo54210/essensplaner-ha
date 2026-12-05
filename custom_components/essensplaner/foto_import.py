@@ -47,8 +47,12 @@ Regeln:
   {"menge": 100, "einheit": "g", "name": "Butter (Teig)"} und {"menge": 150, "einheit": "g", "name": "Butter (Belag)"},
   und schreibe in den Schritten "{Butter (Teig)}" bzw. "{Butter (Belag)}". Die Teilmengen müssen zusammen die Gesamtmenge ergeben.
   Schreibe NIE die Gesamtmenge in einen Schritt, der nur einen Teil verwendet.
-  Bei Backmischungen die Bestandteile der Packung ("Dies enthält die Packung") ebenfalls als Zutaten aufnehmen, z. B.
-  {"menge": 300, "einheit": "g", "name": "Backmischung für den Teig"}.
+- BACKMISCHUNGEN UND FERTIGPRODUKTE (z. B. Dr. Oetker, Kathreiner, Maggi Fix): Die Packung selbst ist EINE Zutat – mit Marke und
+  Produktname, z. B. {"menge": 1, "einheit": "Pck.", "name": "Dr. Oetker Backmischung Käsekuchen"}.
+  Die Bestandteile, die IN der Packung enthalten sind ("Dies enthält die Packung", "Packungsinhalt", z. B. "Backmischung für den Teig",
+  "Mischung für den Belag", "Dekorzucker", Beutel/Tütchen), sind KEINE eigenen Zutaten – sie kommen nicht in "zutaten".
+  In den Schritten nennst du diese Bestandteile einfach als Text ohne geschweifte Klammern ("die Backmischung für den Teig").
+  In "zutaten" stehen also nur die Packung und alles, was man zusätzlich kaufen bzw. hinzufügen muss (z. B. Butter, Eier, Quark).
 - "portionen" und "zeitMin" (Gesamtzeit in Minuten) als Zahl oder null, wenn nicht erkennbar – nicht raten.
 - Höchstens 5 kurze Tags.
 - "gericht_foto": true, wenn eines der Fotos das fertige Gericht appetitlich zeigt.
