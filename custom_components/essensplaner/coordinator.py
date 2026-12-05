@@ -116,7 +116,11 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await self._plan_nach_cookidoo()
             await self._besuch_spiegeln()
             await self._picnic_status_melden()
-            if self._option(CONF_COOKIDOO_KALENDER) and jetzt - self._plan_zeit >= timedelta(minutes=5):
+            # Cookidoo-Wochenplan schonend abfragen (je Abgleich 5 Wochen = 5 Anfragen an Cookidoo):
+            # tagsüber alle 15 Minuten, nachts (23–8 Uhr) stündlich – Home Assistant fragt Cookidoo ohnehin schon alle 90 s ab
+            stunde_ck = dt_util.now().hour
+            ck_abstand = timedelta(hours=1) if (stunde_ck >= 23 or stunde_ck < 8) else timedelta(minutes=15)
+            if self._option(CONF_COOKIDOO_KALENDER) and jetzt - self._plan_zeit >= ck_abstand:
                 self._plan_zeit = jetzt
                 if await self._cookidoo_plan():
                     await self._neu_laden("plan", erzwingen=True)
