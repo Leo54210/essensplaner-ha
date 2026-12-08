@@ -33,7 +33,8 @@ Regeln:
 - "menge" ist eine Zahl (Brüche als Dezimalzahl, ½ = 0.5) oder null, wenn keine Menge dasteht ("Salz", "etwas Pfeffer").
 - "einheit" ist genau eine dieser Angaben: EINHEITEN. Ohne Einheit (z. B. "2 Eier") eine leere Zeichenkette.
 - "name" ohne Menge und Einheit, z. B. "Zwiebeln, gewürfelt".
-- Jeder Arbeitsschritt ein eigener Eintrag in sinnvoller Länge; Wartezeiten/Garzeiten als "timerMin" (Minuten), sonst null.
+- Jeder Arbeitsschritt ein eigener Eintrag in sinnvoller Länge; Wartezeiten/Garzeiten als "timerMin" in Minuten, sonst null. Sekunden als Dezimalbruch angeben:
+  „2 Min. 30 Sek.“ → 2.5, „45 Sek.“ → 0.75 (unter 10 Minuten auf 10 Sekunden genau, ab 10 Minuten ganze Minuten).
 - Zutaten in den Schritten als Platzhalter schreiben, damit sich die Mengen beim Ändern der Portionen mitrechnen:
   - Wird eine Zutat komplett verwendet, schreibe ihren Namen GENAU wie in "zutaten" in geschweiften Klammern – OHNE Menge davor.
     Beispiel: Zutat {"menge": 250, "einheit": "g", "name": "Mehl"} → Schritt: "{Mehl} und {Zucker} verrühren." (die App zeigt daraus "250 g Mehl").
@@ -158,6 +159,9 @@ def _rezept_aufbereiten(d: dict) -> dict:
         text = (s if isinstance(s, str) else s.get("text") or "").strip()
         if text:
             t = None if isinstance(s, str) else _zahl(s.get("timerMin"))
+            if t and t > 0:
+                t = int(round(t)) if t >= 10 else round(round(t * 6) / 6, 3)
+                t = int(t) if t == int(t) else t
             schritte.append({"text": text, "timerMin": t if t and t > 0 else None})
     # Platzhalter prüfen: {Zutat} muss eine Zutat sein, {150 g} eine Menge – sonst Klammern entfernen
     namen = {z["name"].strip().lower() for z in zutaten} | {namens_schluessel(z["name"]) for z in zutaten}

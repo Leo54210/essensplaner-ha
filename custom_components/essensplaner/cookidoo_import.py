@@ -8,7 +8,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-from .lebensmittel import bereich_raten, vorrat_raten, zeile_lesen
+from .lebensmittel import bereich_raten, timer_minuten, vorrat_raten, zeile_lesen
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,11 +37,8 @@ def _text(roh: Any) -> str:
     return re.sub(r"\s+", " ", html.unescape(t)).strip()
 
 
-def _timer(text: str) -> int | None:
-    """Längste Zeitangabe eines Schritts in Minuten (Thermomix: '20 Min./100°C/Stufe 1')."""
-    werte = [float(m.replace(",", ".")) for m in _MIN.findall(text)] + [float(h.replace(",", ".")) * 60 for h in _STD.findall(text)]
-    werte = [w for w in werte if w >= 1]
-    return round(max(werte)) if werte else None
+def _timer(text: str) -> float | int | None:
+    return timer_minuten(text)
 
 
 def _zutat(text: str, name: str | None = None, zusatz: str | None = None) -> dict:

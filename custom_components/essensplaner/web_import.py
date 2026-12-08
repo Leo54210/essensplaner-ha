@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 import aiohttp
 
-from .lebensmittel import bereich_raten, vorrat_raten, zeile_lesen
+from .lebensmittel import bereich_raten, timer_minuten, vorrat_raten, zeile_lesen
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -91,10 +91,8 @@ def _bild(b: Any) -> str | None:
     return str(b) if b and str(b).startswith("http") else None
 
 
-def _timer(text: str) -> int | None:
-    werte = [float(x.replace(",", ".")) for x in _MIN.findall(text)] + [float(x.replace(",", ".")) * 60 for x in _STD.findall(text)]
-    werte = [w for w in werte if w >= 1]
-    return round(max(werte)) if werte else None
+def _timer(text: str) -> float | int | None:
+    return timer_minuten(text)
 
 
 def _schritte(anl: Any) -> list[dict]:

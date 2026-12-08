@@ -25,7 +25,7 @@ from .foto_import import rezept_aus_fotos
 from .bild_gen import zutat_bilder
 from .picnic import picnic_details, picnic_final, picnic_vorschlagen, picnic_client, picnic_konten, picnic_vorname, picnic_entfernen, picnic_nachlegen, picnic_fuellen, picnic_suchen, picnic_tauschen
 from .web_import import ImportFehler, bild_laden, rezept_laden
-from .lebensmittel import basis_menge, bereich_raten, gelernte_setzen, ohne_optional, namens_schluessel, zeile_lesen
+from .lebensmittel import basis_menge, bereich_raten, gelernte_setzen, ohne_optional, namens_schluessel, timer_minuten, timer_minuten_alt, zeile_lesen
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -125,6 +125,9 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if await self._cookidoo_plan():
                     await self._neu_laden("plan", erzwingen=True)
             self._rezepte_import_starten()
+            if not getattr(self, "_timer_gestartet", False):
+                self._timer_gestartet = True
+                self.config_entry.async_create_background_task(self.hass, self.timer_nachrechnen(), "essensplaner_timer_nachrechnen")
             if jetzt - self._nacharbeit_am >= timedelta(hours=6) and not self._nacharbeit_laeuft:
                 self.config_entry.async_create_background_task(self.hass, self.fotos_nacharbeiten(), "essensplaner_fotos_nacharbeiten")
             if voll:
@@ -673,6 +676,38 @@ class EssensplanerKoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return await self._plan_abgleichen(soll, von, bis)
 
     # ------------------------------------------------------------ bestehende Import-Fotos einmalig von Rändern befreien
+    async def timer_nachrechnen(self) -> None:
+        """Einmalig: Timer importierter Rezepte sekundengenau neu berechnen (früher auf ganze Minuten gerundet,
+        z. B. „2 Min. 30 Sek.“ → 2 Min.). Geändert wird nur, was noch aus der alten Berechnung stammt –
+        von Hand eingestellte Timer bleiben unangetastet."""
+        store = Store(self.hass, 1, f"{DOMAIN}.{self.entry.entry_id}.timer_sekunden1")
+        if await store.async_load():
+            return
+        try:
+            alle = await self.fb.felder("rezepte", ["schritte", "quelle"])
+            aendern = []
+            for rid, d in alle.items():
+                if d.get("quelle") not in ("cookidoo", "chefkoch", "web") or not isinstance(d.get("schritte"), list):
+                    continue
+                neu, geaendert = [], False
+                for st in d["schritte"]:
+                    st = dict(st) if isinstance(st, dict) else st
+                    if isinstance(st, dict) and st.get("text"):
+                        alt, besser = timer_minuten_alt(st["text"]), timer_minuten(st["text"])
+                        bisher = st.get("timerMin")
+                        if (bisher or None) == alt and besser != alt:
+                            st["timerMin"] = besser
+                            geaendert = True
+                    neu.append(st)
+                if geaendert:
+                    aendern.append({"id": rid, "schritte": neu})
+            for i in range(0, len(aendern), 20):
+                await self.fb.schreiben("rezepte", aendern=aendern[i:i + 20])
+            _LOGGER.info("Timer nachgerechnet: %d von %d Rezepten angepasst", len(aendern), len(alle))
+            await store.async_save({"erledigt": True, "angepasst": len(aendern)})
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Timer nachrechnen fehlgeschlagen: %s", err)
+
     async def fotos_nacharbeiten(self) -> None:
         """Fotos importierter Rezepte (Chefkoch/Web und eigene Cookidoo-Rezepte) von einfarbigen Rändern befreien
         und in der App speichern. Jedes Rezept wird nur einmal bearbeitet; läuft beim Start und alle 6 Stunden."""

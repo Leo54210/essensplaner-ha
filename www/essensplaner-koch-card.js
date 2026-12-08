@@ -131,7 +131,7 @@ class EssensplanerKochCard extends HTMLElement {
           <div class="haupt">${this._e(a.text)}</div>
           <div class="chips">
             ${a.thermomix ? a.thermomix.split(" · ").map((x) => `<span class="tm"><ha-icon icon="mdi:pot-steam"></ha-icon>${this._e(x)}</span>`).join("") : ""}
-            ${a.timer_vorschlag_min ? `<span class="vorschlag"><ha-icon icon="mdi:timer-outline"></ha-icon>${a.timer_vorschlag_min} Min.</span>` : ""}
+            ${a.timer_vorschlag_min ? `<span class="vorschlag"><ha-icon icon="mdi:timer-outline"></ha-icon>${(() => { const sek = Math.round(a.timer_vorschlag_min * 60), m = Math.floor(sek / 60), r = sek % 60; return r ? (m ? `${m} Min. ${r} Sek.` : `${r} Sek.`) : `${m} Min.`; })()}</span>` : ""}
           </div>
         </div>
       </div>

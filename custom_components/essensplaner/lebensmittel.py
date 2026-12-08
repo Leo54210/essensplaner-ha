@@ -155,3 +155,48 @@ def vorrat_raten(name: str) -> bool:
     if bereich_raten(n) == "gewuerze":
         return True
     return any(n == w or n.startswith(w + " ") or n.endswith(" " + w) for w in VORRAT)
+
+
+
+# ------------------------------------------------------------ Timer aus Schritttexten
+_DAUER_TEIL = re.compile(r"(\d+(?:[.,]\d+)?)\s*(Std|Stunden?|Min|Minuten?|Sek|Sekunden?)(?![a-zäöüß])\.?", re.IGNORECASE)
+_RANG = {"std": 0, "stu": 0, "min": 1, "sek": 2}
+
+
+def timer_minuten(text: str) -> float | int | None:
+    """Längste Zeitangabe eines Schritts als Timer in Minuten, auf 10 Sekunden genau
+    („2 Min. 30 Sek.“ → 2.5, „1 Std. 20 Min.“ → 80, „45 Sek.“ → 0.75). Ab 10 Minuten auf ganze Minuten gerundet.
+    Angaben unter 30 Sekunden (z. B. „5 Sek./Stufe 5“ beim Thermomix) ergeben keinen Timer."""
+    dauern: list[float] = []
+    aktuell, rang, ende = 0.0, -1, -1
+    for m in _DAUER_TEIL.finditer(text or ""):
+        wert = float(m.group(1).replace(",", "."))
+        einheit = m.group(2).lower()[:3]
+        r = _RANG.get(einheit, 1)
+        sek = wert * (3600 if r == 0 else 60 if r == 1 else 1)
+        zwischen = (text[ende:m.start()] if ende >= 0 else "x").strip().lower()
+        if ende >= 0 and r > rang and zwischen in ("", "und", ","):
+            aktuell += sek  # „2 Min. 30 Sek.“ gehört zusammen
+        else:
+            if ende >= 0:
+                dauern.append(aktuell)
+            aktuell = sek
+        rang, ende = r, m.end()
+    if ende >= 0:
+        dauern.append(aktuell)
+    dauern = [d for d in dauern if d >= 30]
+    if not dauern:
+        return None
+    sek = max(dauern)
+    if sek >= 600:
+        return int(sek / 60 + 0.5)
+    minuten = round(int(sek / 10 + 0.5) * 10 / 60, 3)
+    return int(minuten) if minuten == int(minuten) else minuten
+
+
+def timer_minuten_alt(text: str) -> int | None:
+    """Bisherige Berechnung (nur ganze Minuten) – zum Erkennen, welche gespeicherten Timer noch daraus stammen."""
+    mins = [float(x.replace(",", ".")) for x in re.findall(r"(\d+(?:[.,]\d+)?)\s*(?:Min\b|Min\.|Minuten)", text or "", re.I)]
+    stds = [float(x.replace(",", ".")) * 60 for x in re.findall(r"(\d+(?:[.,]\d+)?)\s*(?:Std\b|Std\.|Stunden?)", text or "", re.I)]
+    werte = [w for w in mins + stds if w >= 1]
+    return round(max(werte)) if werte else None
