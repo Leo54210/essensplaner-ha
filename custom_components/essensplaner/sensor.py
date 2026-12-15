@@ -171,6 +171,7 @@ class VibeSensor(CoordinatorEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         try:
-            return {k: v for k, v in self._attribute(self.coordinator.data or {}).items() if v is not None}
+            # „fehler“ immer mitliefern (auch leer), damit Dashboards es abfragen können, ohne dass Spook meckert
+            return {k: v for k, v in self._attribute(self.coordinator.data or {}).items() if v is not None or k == "fehler"}
         except Exception:  # noqa: BLE001
             return {}
