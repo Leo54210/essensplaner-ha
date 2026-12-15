@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -16,6 +16,8 @@ from .entity import EssensplanerEntitaet
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities([KochSchritt(entry.runtime_data, "aktiv"), KochSchritt(entry.runtime_data, "aktiv2")])
+    if getattr(entry.runtime_data, "backup", None):
+        async_add_entities([BackupSensor(entry.runtime_data)])
     vibe = getattr(entry.runtime_data, "vibe", None)
     if vibe:
         async_add_entities([VibeSensor(vibe, *b) for b in VIBE])
@@ -175,3 +177,41 @@ class VibeSensor(CoordinatorEntity, SensorEntity):
             return {k: v for k, v in self._attribute(self.coordinator.data or {}).items() if v is not None or k == "fehler"}
         except Exception:  # noqa: BLE001
             return {}
+
+
+class BackupSensor(EssensplanerEntitaet, SensorEntity):
+    """Zeitpunkt der letzten erfolgreichen Datensicherung."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:database-check"
+
+    def __init__(self, koordinator) -> None:
+        super().__init__(koordinator, "sicherung")
+        self._b = koordinator.backup
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self._b.hoeren(self.async_write_ha_state))
+
+    @property
+    def native_value(self):
+        from homeassistant.util import dt as dt_util
+        w = self._b.status.get("letzte_erfolgreich")
+        return dt_util.parse_datetime(w) if w else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        st = self._b.status
+        return {
+            "laeuft": self._b.laeuft,
+            "dokumente": st.get("dokumente"),
+            "bilder": st.get("dateien"),
+            "bilder_neu": st.get("dateien_neu"),
+            "groesse_mb": st.get("groesse_mb"),
+            "dauer_s": st.get("dauer_s"),
+            "anzahl": st.get("anzahl"),
+            "sicherungen": st.get("sicherungen", []),
+            "letzter_fehler": st.get("letzter_fehler"),
+            "letzte_wiederherstellung": st.get("letzte_wiederherstellung"),
+            "ordner": "/config/essensplaner_backup",
+        }

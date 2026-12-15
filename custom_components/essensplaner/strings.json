@@ -139,6 +139,54 @@
       },
       "vibe_gemini_kosten_monat": {
         "name": "Gemini costs this month"
+      },
+      "sicherung": {
+        "name": "Sicherung"
+      }
+    }
+  },
+  "services": {
+    "sicherung_erstellen": {
+      "name": "Sicherung erstellen",
+      "description": "Sichert sofort alle Daten der Essensplaner-App (Datenbank und Bilder) nach /config/essensplaner_backup. Läuft sonst automatisch jede Nacht um 03:30."
+    },
+    "sicherung_wiederherstellen": {
+      "name": "Sicherung wiederherstellen",
+      "description": "Spielt eine Sicherung in die App zurück. Vorher wird der jetzige Stand automatisch gesichert (Ordner …_vor_wiederherstellung), damit sich das rückgängig machen lässt.",
+      "fields": {
+        "bestaetigung": {
+          "name": "Bestätigung",
+          "description": "Muss eingeschaltet sein – die Wiederherstellung verändert die Daten der App."
+        },
+        "datum": {
+          "name": "Sicherung",
+          "description": "Name des Sicherungsordners, z. B. 2026-12-15 (siehe Sensor „Sicherung“, Attribut sicherungen). Leer = neueste."
+        },
+        "modus": {
+          "name": "Modus",
+          "description": "Nur fehlende: nur Gelöschtes zurückholen. Überschreiben: Stand der Sicherung schreiben, Neueres bleibt. Ersetzen: genau der Stand der Sicherung (später Hinzugefügtes wird gelöscht)."
+        },
+        "sammlungen": {
+          "name": "Bereiche",
+          "description": "Nur diese Sammlungen wiederherstellen (leer = alle)."
+        },
+        "dokumente": {
+          "name": "Einzelne Dokumente",
+          "description": "Nur diese Dokument-IDs, z. B. die ID eines Rezepts aus der Adresse in der App."
+        },
+        "bilder": {
+          "name": "Bilder",
+          "description": "Fehlende Bilder wieder hochladen."
+        }
+      }
+    }
+  },
+  "selector": {
+    "modus": {
+      "options": {
+        "nur_fehlende": "Nur fehlende zurückholen",
+        "ueberschreiben": "Überschreiben (Neueres bleibt)",
+        "ersetzen": "Ersetzen (exakt wie in der Sicherung)"
       }
     }
   }

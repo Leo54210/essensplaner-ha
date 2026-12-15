@@ -1,6 +1,7 @@
 """Schlanker Firebase-Zugang über die REST-Schnittstellen (Anmeldung + Firestore)."""
 from __future__ import annotations
 
+import json
 import logging
 import secrets
 import string
@@ -242,3 +243,78 @@ class Firebase:
                 {"fieldPath": "am", "setToServerValue": "REQUEST_TIME"}]}})
         for i in range(0, len(writes), 450):
             await self._anfrage("POST", f"{FS_URL}:commit", json={"writes": writes[i:i + 450]})
+
+
+    # ------------------------------------------------------------ Rohzugriff (für die Datensicherung)
+    async def roh_liste(self, pfad: str) -> list[dict]:
+        """Alle Dokumente einer (Unter-)Sammlung unverändert im Firestore-Format (Typen bleiben erhalten)."""
+        aus, token = [], None
+        while True:
+            params = {"pageSize": 300}
+            if token:
+                params["pageToken"] = token
+            roh = await self._anfrage("GET", f"{FS_URL}/{pfad}", params=params) or {}
+            aus += roh.get("documents", [])
+            token = roh.get("nextPageToken")
+            if not token:
+                return aus
+
+    async def roh_commit(self, writes: list[dict]) -> None:
+        if writes:
+            await self._anfrage("POST", f"{FS_URL}:commit", json={"writes": writes})
+
+    async def storage_liste(self, prefix: str) -> list[str]:
+        """Alle Dateipfade unter einem Ordner in Firebase Storage (rekursiv)."""
+        token = await self._token()
+        url = f"https://firebasestorage.googleapis.com/v0/b/{BUCKET}/o"
+        aus, offen = [], [prefix]
+        while offen:
+            ordner, seite = offen.pop(), None
+            while True:
+                params = {"prefix": ordner, "delimiter": "/", "maxResults": 1000}
+                if seite:
+                    params["pageToken"] = seite
+                async with self._session.get(url, params=params, headers={"Authorization": f"Firebase {token}"},
+                                             timeout=aiohttp.ClientTimeout(total=30)) as r:
+                    daten = await r.json(content_type=None)
+                    if r.status >= 400:
+                        raise FirebaseFehler(f"Liste {ordner}: HTTP {r.status}")
+                aus += [i["name"] for i in daten.get("items", [])]
+                offen += daten.get("prefixes", [])
+                seite = daten.get("nextPageToken")
+                if not seite:
+                    break
+        return aus
+
+    async def storage_info(self, pfad: str) -> dict | None:
+        """Metadaten einer Datei (Größe, Typ, md5Hash, downloadTokens)."""
+        token = await self._token()
+        url = f"https://firebasestorage.googleapis.com/v0/b/{BUCKET}/o/{quote(pfad, safe='')}"
+        async with self._session.get(url, headers={"Authorization": f"Firebase {token}"}, timeout=aiohttp.ClientTimeout(total=20)) as r:
+            if r.status == 404:
+                return None
+            daten = await r.json(content_type=None)
+            if r.status >= 400:
+                raise FirebaseFehler(f"Info {pfad}: HTTP {r.status}")
+            return daten
+
+    async def hochladen_mit_token(self, pfad: str, daten: bytes, typ: str, dl_token: str | None) -> str:
+        """Datei wiederherstellen und dabei möglichst den alten Download-Token behalten, damit alte Links gültig bleiben.
+        Gibt den Token zurück, den Storage tatsächlich vergeben hat."""
+        token = await self._token()
+        url = f"https://firebasestorage.googleapis.com/v0/b/{BUCKET}/o"
+        meta = {"name": pfad, "contentType": typ, "cacheControl": "public,max-age=31536000"}
+        if dl_token:
+            meta["metadata"] = {"firebaseStorageDownloadTokens": dl_token}
+        grenze = "essensplaner" + neue_id()
+        koerper = (f"--{grenze}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n".encode()
+                   + json.dumps(meta).encode() + f"\r\n--{grenze}\r\nContent-Type: {typ}\r\n\r\n".encode()
+                   + daten + f"\r\n--{grenze}--".encode())
+        async with self._session.post(url, params={"name": pfad}, data=koerper,
+                                      headers={"Authorization": f"Firebase {token}", "X-Goog-Upload-Protocol": "multipart",
+                                               "Content-Type": f"multipart/related; boundary={grenze}"},
+                                      timeout=aiohttp.ClientTimeout(total=60)) as r:
+            antwort = await r.json(content_type=None)
+            if r.status >= 400:
+                raise FirebaseFehler(f"Upload {pfad}: HTTP {r.status} {antwort}")
+        return (antwort.get("downloadTokens") or "").split(",")[0]

@@ -1,0 +1,47 @@
+sicherung_erstellen:
+sicherung_wiederherstellen:
+  fields:
+    bestaetigung:
+      required: true
+      default: false
+      selector:
+        boolean:
+    datum:
+      example: "2026-12-15"
+      selector:
+        text:
+    modus:
+      default: ueberschreiben
+      selector:
+        select:
+          translation_key: modus
+          options:
+            - nur_fehlende
+            - ueberschreiben
+            - ersetzen
+    sammlungen:
+      selector:
+        select:
+          multiple: true
+          options:
+            - rezepte
+            - plan
+            - einkauf
+            - bereiche
+            - kategorien
+            - personen
+            - abstimmungen
+            - zutatbilder
+            - verworfen
+            - picnic
+            - timer
+            - kochen
+            - benutzer
+    dokumente:
+      selector:
+        text:
+          multiple: true
+    bilder:
+      default: true
+      selector:
+        boolean:

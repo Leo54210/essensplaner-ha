@@ -139,6 +139,54 @@
       },
       "vibe_gemini_kosten_monat": {
         "name": "Gemini costs this month"
+      },
+      "sicherung": {
+        "name": "Backup"
+      }
+    }
+  },
+  "services": {
+    "sicherung_erstellen": {
+      "name": "Create backup",
+      "description": "Backs up all Essensplaner app data (database and images) to /config/essensplaner_backup. Runs automatically every night at 03:30."
+    },
+    "sicherung_wiederherstellen": {
+      "name": "Restore backup",
+      "description": "Restores a backup into the app. The current state is backed up first (folder …_vor_wiederherstellung).",
+      "fields": {
+        "bestaetigung": {
+          "name": "Confirm",
+          "description": "Must be on – restoring changes the app data."
+        },
+        "datum": {
+          "name": "Backup",
+          "description": "Backup folder name, e.g. 2026-12-15. Empty = newest."
+        },
+        "modus": {
+          "name": "Mode",
+          "description": "Only missing / overwrite / replace exactly."
+        },
+        "sammlungen": {
+          "name": "Collections",
+          "description": "Only these collections (empty = all)."
+        },
+        "dokumente": {
+          "name": "Single documents",
+          "description": "Only these document IDs."
+        },
+        "bilder": {
+          "name": "Images",
+          "description": "Re-upload missing images."
+        }
+      }
+    }
+  },
+  "selector": {
+    "modus": {
+      "options": {
+        "nur_fehlende": "Only missing",
+        "ueberschreiben": "Overwrite (newer stays)",
+        "ersetzen": "Replace exactly"
       }
     }
   }
