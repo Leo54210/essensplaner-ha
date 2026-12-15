@@ -289,3 +289,126 @@ class EssensplanerZeitleisteCard extends HTMLElement {
 customElements.define("essensplaner-zeitleiste-card", EssensplanerZeitleisteCard);
 window.customCards.push({ type: "essensplaner-zugriffe-card", name: "Essensplaner Zugriffe", description: "Firestore-Lesezugriffe mit Kontingent-Linie" },
   { type: "essensplaner-zeitleiste-card", name: "Essensplaner Zeitleiste", description: "Änderungen von Web-App und HA-Integration" });
+
+// ------------------------------------------------------------------ Dashboard-Steckbrief (KI-Vibe-Coding)
+// type: custom:essensplaner-dashboard-card, pfad: dashboard-kueche, icon: mdi:chef-hat, farbe: "#ff9f43"
+// Daten: sensor.ki_vibe_coding_dashboards → Attribut „liste“
+const DB_SENSOR = "sensor.ki_vibe_coding_dashboards";
+const tausend = (x) => Math.round(Number(x) || 0).toLocaleString("de-DE");
+const vorZeit = (iso) => {
+  if (!iso) return "–";
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (!Number.isFinite(s)) return "–";
+  if (s < 3600) return `vor ${Math.max(1, Math.round(s / 60))} Min.`;
+  if (s < 86400) return `vor ${Math.round(s / 3600)} Std.`;
+  const t = Math.round(s / 86400);
+  return t === 1 ? "gestern" : `vor ${t} Tagen`;
+};
+const esc2 = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+class EssensplanerDashboardCard extends HTMLElement {
+  setConfig(c) {
+    if (!c.pfad) throw new Error("pfad fehlt");
+    this._c = { farbe: "#7aa2ff", icon: "mdi:view-dashboard", ...c };
+    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+  }
+  set hass(hass) {
+    const st = hass.states[DB_SENSOR];
+    const liste = st?.attributes?.liste || [];
+    const sig = JSON.stringify(liste.find((d) => d.pfad === this._c.pfad) || null) + liste.length;
+    if (sig === this._sig) return;
+    this._sig = sig; this._liste = liste; this._zeichnen();
+  }
+  getCardSize() { return 5; }
+  getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
+  _zeichnen() {
+    const c = this._c, liste = this._liste || [], d = liste.find((x) => x.pfad === c.pfad);
+    const gesamt = Math.max(1, liste.reduce((a, x) => a + (x.zeilen || 0), 0));
+    const anteil = d ? (d.zeilen || 0) / gesamt * 100 : 0;
+    const typen = d?.kartentypen ? Object.entries(d.kartentypen).slice(0, 5) : [];
+    const kachel = (wert, name) => `<div class="kachel"><b>${wert}</b><span>${name}</span></div>`;
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: block; }
+        ha-card { padding: 16px; cursor: pointer; transition: transform .15s ease; height: 100%; box-sizing: border-box; }
+        ha-card:hover { transform: translateY(-2px); }
+        .kopf { display: flex; align-items: center; gap: 12px; }
+        .symbol { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, ${c.farbe} 22%, transparent); color: ${c.farbe}; flex: none; }
+        .symbol ha-icon { --mdc-icon-size: 22px; }
+        .titel { flex: 1; min-width: 0; }
+        .titel b { display: block; font-size: 17px; font-weight: 600; }
+        .titel span { font-size: 12px; color: var(--secondary-text-color); }
+        .pfeil { color: var(--secondary-text-color); font-size: 20px; }
+        .gross { margin: 16px 0 6px; display: flex; align-items: baseline; gap: 8px; }
+        .gross b { font-size: 34px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }
+        .gross span { color: var(--secondary-text-color); font-size: 13px; }
+        .balken { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); overflow: hidden; }
+        .balken i { display: block; height: 100%; border-radius: 3px; background: ${c.farbe}; }
+        .anteil { font-size: 11px; color: var(--secondary-text-color); margin-top: 4px; }
+        .raster { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+        .kachel { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); border-radius: 12px; padding: 8px 6px; text-align: center; }
+        .kachel b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+        .kachel span { font-size: 10.5px; color: var(--secondary-text-color); }
+        .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+        .chip { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, ${c.farbe} 14%, transparent); color: var(--primary-text-color); white-space: nowrap; }
+        .chip em { font-style: normal; color: var(--secondary-text-color); margin-left: 3px; }
+        .leer { color: var(--secondary-text-color); font-size: 13px; margin-top: 12px; }
+      </style>
+      <ha-card>
+        <div class="kopf"><div class="symbol"><ha-icon icon="${esc2(c.icon)}"></ha-icon></div>
+          <div class="titel"><b>${esc2(c.titel || d?.titel || c.pfad)}</b><span>${d ? `geändert ${vorZeit(d.geaendert)}${d.nur_admin ? " · 🔒 Admin" : ""}` : "nicht gefunden"}</span></div><span class="pfeil">›</span></div>
+        ${d ? `
+          <div class="gross"><b>${tausend(d.zeilen)}</b><span>Zeilen</span></div>
+          <div class="balken"><i style="width:${Math.max(1.5, anteil).toFixed(1)}%"></i></div>
+          <div class="anteil">${anteil.toFixed(1).replace(".", ",")} % aller Dashboard-Zeilen</div>
+          <div class="raster">${kachel(d.ansichten ?? "–", "Ansichten")}${kachel(d.karten ?? "–", "Karten")}${kachel(d.entitaeten ?? "–", "Entitäten")}${kachel(d.eigene_karten ?? "–", "Eigene")}</div>
+          ${typen.length ? `<div class="chips">${typen.map(([t, n]) => `<span class="chip">${esc2(String(t).replace("custom:", ""))}<em>${n}</em></span>`).join("")}</div>` : ""}`
+          : `<div class="leer">Keine Daten für dieses Dashboard.</div>`}
+      </ha-card>`;
+    this.shadowRoot.querySelector("ha-card").onclick = () => {
+      if (!c.link) return;
+      history.pushState(null, "", c.link); window.dispatchEvent(new CustomEvent("location-changed"));
+    };
+  }
+}
+customElements.define("essensplaner-dashboard-card", EssensplanerDashboardCard);
+
+// ------------------------------------------------------------------ Vergleich aller Dashboards als Balken
+class EssensplanerDashboardVergleichCard extends HTMLElement {
+  setConfig(c) { this._c = { title: "Vergleich", farben: {}, ...c }; if (!this.shadowRoot) this.attachShadow({ mode: "open" }); }
+  set hass(hass) {
+    const l = hass.states[DB_SENSOR]?.attributes?.liste || [];
+    const y = hass.states["sensor.ki_vibe_coding_yaml_dateien"];
+    const sig = JSON.stringify(l.map((d) => [d.titel, d.zeilen])) + (y?.state || "");
+    if (sig === this._sig) return;
+    this._sig = sig; this._l = l; this._y = y; this._zeichnen();
+  }
+  getCardSize() { return 5; }
+  getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
+  _zeichnen() {
+    const l = [...(this._l || [])].sort((a, b) => (b.zeilen || 0) - (a.zeilen || 0));
+    const max = Math.max(1, ...l.map((d) => d.zeilen || 0)), summe = Math.max(1, l.reduce((a, d) => a + (d.zeilen || 0), 0));
+    const y = this._y;
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: block; }
+        ha-card { padding: 16px; height: 100%; box-sizing: border-box; }
+        .t { font-size: 17px; font-weight: 600; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: baseline; }
+        .t span { font-size: 12px; font-weight: 400; color: var(--secondary-text-color); }
+        .zeile { display: grid; grid-template-columns: minmax(80px, 30%) 1fr auto; gap: 10px; align-items: center; margin: 7px 0; font-size: 13px; }
+        .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .bahn { height: 10px; border-radius: 5px; background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); overflow: hidden; }
+        .bahn i { display: block; height: 100%; border-radius: 5px; }
+        .zahl { font-variant-numeric: tabular-nums; color: var(--secondary-text-color); min-width: 92px; text-align: right; }
+        .fuss { margin-top: 12px; font-size: 12px; color: var(--secondary-text-color); }
+      </style>
+      <ha-card>
+        <div class="t">${esc2(this._c.title)}<span>${tausend(summe)} Zeilen gesamt</span></div>
+        ${l.map((d) => { const f = this._c.farben[d.pfad] || "var(--primary-color)"; const p = (d.zeilen || 0) / summe * 100;
+          return `<div class="zeile"><span class="name">${esc2(d.titel)}</span><div class="bahn"><i style="width:${Math.max(1, (d.zeilen || 0) / max * 100).toFixed(1)}%;background:${f}"></i></div><span class="zahl">${tausend(d.zeilen)} · ${p < 0.1 ? "<0,1" : p.toFixed(1).replace(".", ",")} %</span></div>`; }).join("")}
+        ${y ? `<div class="fuss">YAML: ${esc2(y.state)} Dateien · ${tausend(y.attributes?.zeilen)} Zeilen · ${tausend(y.attributes?.entitaeten)} Entitäten · ${tausend(y.attributes?.integrationen)} Integrationen</div>` : ""}
+      </ha-card>`;
+  }
+}
+customElements.define("essensplaner-dashboard-vergleich-card", EssensplanerDashboardVergleichCard);
+window.customCards.push({ type: "essensplaner-dashboard-card", name: "Dashboard-Steckbrief", description: "Kennzahlen eines Dashboards" },
+  { type: "essensplaner-dashboard-vergleich-card", name: "Dashboard-Vergleich", description: "Zeilen je Dashboard als Balken" });
